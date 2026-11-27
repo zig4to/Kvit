@@ -286,16 +286,15 @@ function ReasonList({
           return (
             <li key={x.id}>
               <details className="group">
-                <summary className="flex cursor-pointer list-none items-center gap-1 [&::-webkit-details-marker]:hidden">
-                  <IconChevronDown className="h-4 w-4 flex-shrink-0 -rotate-90 transition-transform group-open:rotate-0" />
-                  <span className="min-w-0 flex-1 truncate">{x.text}</span>
-                  <span className="flex-shrink-0 tabular-nums">{formatEur(x.price)}</span>
+                <summary className="flex cursor-pointer list-none items-start gap-1 [&::-webkit-details-marker]:hidden">
+                  <IconChevronDown className="mt-0.5 h-4 w-4 flex-shrink-0 -rotate-90 transition-transform group-open:rotate-0" />
+                  <span className="min-w-0 flex-1 break-words">{x.text}</span>
                   <span className={`${col} font-medium text-gray-800 dark:text-gray-200`}>{signed(mine(x))}</span>
                 </summary>
                 <div className="mb-1 ml-5 text-xs text-gray-500 dark:text-gray-400">
                   <p>
                     {x.car && `${x.car} · `}
-                    plačal {me(x.paidBy)}
+                    plačal {me(x.paidBy)} {formatEur(x.price)}
                     {!!exp?.extra_people && ` · +${exp.extra_people} izven Kvita`}
                   </p>
                   <p>
