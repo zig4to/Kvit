@@ -196,6 +196,7 @@ export type CarReason = {
   id: string;
   text: string;
   car: string | null; // null = skupni strošek izven avtov (kvit_shared_expenses)
+  carId?: string; // samo vnos avta — povezava na /avti?avto= za urejanje
   paidBy: string;
   price: number;
   share: number; // delež enega lastnika (avto) oziroma koliko dolguje owedBy (strošek)
@@ -236,6 +237,7 @@ export async function getCarBalance(supabase: Supa, myName: string): Promise<Car
       id: r.id,
       text: r.description.trim() || "Strošek",
       car: car.name,
+      carId: car.id,
       paidBy: r.paid_by.trim(),
       price: r.price,
       share: Math.round((r.price / car.owners.length) * 100) / 100,

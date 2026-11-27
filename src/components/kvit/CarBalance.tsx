@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import Button from "@/components/ui/Button";
@@ -256,8 +257,8 @@ function Details({ count, children }: { count: number; children: React.ReactNode
 }
 
 // Klik na skupni strošek (z onEdit) ga odpre za urejanje; vnosi avtov se urejajo na /avti.
-// Desno stolpec „Račun“: koliko vnos prispeva k mojemu stanju (+ dolgujem,
-// − meni dolgujejo), spodaj dvojna črta in vsota.
+// Desno stolpec „Račun“: koliko vnos prispeva k mojemu stanju (+ meni dolgujejo,
+// − dolgujem), spodaj dvojna črta in vsota (zeleno = na boljšem, rdeče = dolgujem).
 function ReasonList({
   reasons,
   myName,
@@ -271,7 +272,7 @@ function ReasonList({
 }) {
   const me = (n: string) => (n === myName ? "ti" : n);
   const mine = (x: CarReason) =>
-    round2(x.debts.reduce((a, d) => a + (d.from === myName ? d.amount : d.to === myName ? -d.amount : 0), 0));
+    round2(x.debts.reduce((a, d) => a + (d.to === myName ? d.amount : d.from === myName ? -d.amount : 0), 0));
   const sum = round2(reasons.reduce((a, x) => a + mine(x), 0));
   const col = "w-20 flex-shrink-0 text-right tabular-nums";
   return (
@@ -309,6 +310,14 @@ function ReasonList({
                       Uredi
                     </button>
                   )}
+                  {x.carId && onEdit && (
+                    <Link
+                      href={`/avti?avto=${x.carId}`}
+                      className="mt-0.5 inline-block font-medium text-rose-600 hover:underline dark:text-rose-400"
+                    >
+                      Uredi na Avtih
+                    </Link>
+                  )}
                 </div>
               </details>
             </li>
@@ -319,7 +328,7 @@ function ReasonList({
         <span className="text-gray-400 dark:text-gray-500">Skupaj</span>
         <span
           className={`${col} border-t-[3px] border-double border-gray-400 pt-0.5 font-bold dark:border-gray-500 ${
-            sum > 0 ? "text-rose-600 dark:text-rose-400" : sum < 0 ? "text-emerald-600 dark:text-emerald-400" : ""
+            sum > 0 ? "text-emerald-600 dark:text-emerald-400" : sum < 0 ? "text-rose-600 dark:text-rose-400" : ""
           }`}
         >
           {signed(sum)}
@@ -332,4 +341,4 @@ function ReasonList({
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const NUM = new Intl.NumberFormat("sl-SI", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // 182,50 / −15,00 (brez €, da je stolpec ozek)
-const signed = (n: number) => (n < 0 ? `−${NUM.format(-n)}` : NUM.format(n));
+const signed = (n: number) => (n < 0 ? `−${NUM.format(-n)}` : n > 0 ? `+${NUM.format(n)}` : NUM.format(n));

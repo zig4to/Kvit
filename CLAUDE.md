@@ -166,7 +166,7 @@ Sin vidi svoje kartice (`Card`; cela kartica je povezava, razen
    puščico desno; pod črto, privzeto zloženo (`<details>`, `collapsible`),
    seznam razlogov „Zimske Gume · Berlingo · plačal Nejc 365 € (pol
    182,50 €)“ in gumb Poravnaj). Čisto desno stolpec **Račun**: prispevek
-   vnosa k mojemu stanju (+ dolgujem, − meni dolgujejo), spodaj dvojna črta
+   vnosa k mojemu stanju (+ meni dolgujejo, − dolgujem; vsota zelena/rdeča), spodaj dvojna črta
    in vsota „Skupaj“. Enako na vrhu `/avti`. Samo na domači
    strani (`names` prop, imena članov, mama na koncu) gumb **Dodaj
    strošek** → `ExpenseDialog`: kaj, znesek, Kdo je plačal, Kdo dolguje
