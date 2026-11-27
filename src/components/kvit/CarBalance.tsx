@@ -294,7 +294,7 @@ function ReasonList({
                 <div className="mb-1 ml-5 text-xs text-gray-500 dark:text-gray-400">
                   <p>
                     {x.car && `${x.car} · `}
-                    plačal {me(x.paidBy)} {formatEur(x.price)}
+                    Cela cena {formatEur(x.price)} · plačal {me(x.paidBy)}
                     {!!exp?.extra_people && ` · +${exp.extra_people} izven Kvita`}
                   </p>
                   <p>
