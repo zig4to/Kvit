@@ -9,7 +9,7 @@ import { CARS_OPEN_COOKIE, parseOpen } from "@/lib/kvit/collapsed";
 export default async function CarsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ avto?: string }>;
+  searchParams: Promise<{ avto?: string; zapis?: string }>;
 }) {
   const supabase = await createClient();
   const [user, params, jar] = await Promise.all([getAuthUser(supabase), searchParams, cookies()]);
@@ -31,6 +31,7 @@ export default async function CarsPage({
       cars={cars}
       balance={balance}
       carId={params.avto ?? null}
+      recordId={params.zapis ?? null}
       memberNames={memberNames}
       initialOpen={parseOpen(jar.get(CARS_OPEN_COOKIE)?.value)}
     />

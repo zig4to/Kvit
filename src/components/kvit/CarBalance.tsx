@@ -286,9 +286,9 @@ function ReasonList({
           return (
             <li key={x.id}>
               <details className="group">
-                <summary className="flex cursor-pointer list-none items-start gap-1 [&::-webkit-details-marker]:hidden">
-                  <IconChevronDown className="mt-0.5 h-4 w-4 flex-shrink-0 -rotate-90 transition-transform group-open:rotate-0" />
-                  <span className="min-w-0 flex-1 break-words">{x.text}</span>
+                <summary className="flex cursor-pointer list-none items-center gap-1 [&::-webkit-details-marker]:hidden">
+                  <IconChevronDown className="h-4 w-4 flex-shrink-0 -rotate-90 transition-transform group-open:rotate-0" />
+                  <span className="min-w-0 flex-1 truncate" title={x.text}>{x.text}</span>
                   <span className={`${col} font-medium text-gray-800 dark:text-gray-200`}>{signed(mine(x))}</span>
                 </summary>
                 <div className="mb-1 ml-5 text-xs text-gray-500 dark:text-gray-400">
@@ -311,7 +311,7 @@ function ReasonList({
                   )}
                   {x.carId && onEdit && (
                     <Link
-                      href={`/avti?avto=${x.carId}`}
+                      href={`/avti?avto=${x.carId}&zapis=${x.id}`}
                       className="mt-0.5 inline-block font-medium text-rose-600 hover:underline dark:text-rose-400"
                     >
                       Uredi na Avtih

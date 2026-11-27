@@ -290,6 +290,7 @@ const Empty = ({ text }: { text: string }) => (
 export default function CarsView({
   cars,
   carId,
+  recordId,
   memberNames,
   initialOpen,
   balance,
@@ -297,11 +298,16 @@ export default function CarsView({
   cars: CarDetail[];
   balance: Balance; // kdo komu dolguje (iz pogleda prijavljenega člana)
   carId: string | null;
+  recordId: string | null;
   memberNames: string[]; // za izbiro „Plačal“
   initialOpen: string[]; // odprti razdelki (piškotek kvit-avti-odprto), ostali zaprti
 }) {
   const router = useRouter();
-  const [dialog, setDialog] = useState<Dialog | null>(null);
+  // ?zapis=<id> (povezava „Uredi na Avtih“ z domače strani) takoj odpre obrazec tega vnosa.
+  const [dialog, setDialog] = useState<Dialog | null>(() => {
+    const record = recordId ? cars.flatMap((c) => c.records).find((r) => r.id === recordId) : undefined;
+    return record ? { type: "record", kind: record.kind, record } : null;
+  });
   const [open, setOpen] = useState(() => new Set(initialOpen));
   const toggle = (id: string) => {
     const next = new Set(open);
@@ -344,7 +350,11 @@ export default function CarsView({
     };
   }, [router]);
 
-  const close = () => setDialog(null);
+  const close = () => {
+    setDialog(null);
+    // brez ?zapis= — osvežitev strani obrazca ne odpre znova
+    if (car && window.location.search.includes("zapis=")) window.history.replaceState(null, "", `/avti?avto=${car.id}`);
+  };
 
   const services = car?.records.filter((r) => r.kind === "servis") ?? [];
   const repairs = car?.records.filter((r) => r.kind === "popravilo") ?? [];

@@ -237,7 +237,8 @@ dolg (preostanek = `amount − Σ potrjenih odplačil`, napredek, odplačila z o
 
 ### `/avti` — avti (`CarsView`)
 
-`?avto=<id>`. Zavihki avtov se menjajo **na odjemalcu** (`selectCar` +
+`?avto=<id>&zapis=<id>` (`zapis` takoj odpre obrazec vnosa — povezava „Uredi
+na Avtih“ v razlogih na domači strani; ob zaprtju se odstrani). Zavihki avtov se menjajo **na odjemalcu** (`selectCar` +
 `history.replaceState`), ne z navigacijo — sicer strežnik naredi nove
 podpisane povezave do slik in slika ob menjavi poskoči; slike ostalih avtov
 se naložijo vnaprej (skrit `<img>`), `CarPhoto` ima `key={car.id}`.
