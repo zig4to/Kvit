@@ -3,14 +3,16 @@ import clsx from "@/lib/utils/clsx";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthUser } from "@/lib/supabase/auth";
 import { firstName } from "@/lib/data/kvit";
-import { dative, recordDebts, type Debt } from "@/lib/kvit/cars";
+import { dative, pairKey, recordDebts, type Debt } from "@/lib/kvit/cars";
 import { monthLabel } from "@/lib/kvit/balance";
 import { formatEur, kmText } from "@/lib/kvit/text";
+import AktualnoLog from "@/components/kvit/AktualnoLog";
 import { IconArrowLeft, IconCar, IconCheck, IconHandCoins, IconPlus, IconWrench } from "@/components/ui/icons";
 
 // Zgodovina Aktualno (klik na glavo kartice): vse transakcije med prijavljenim
 // in vsako od drugih oseb — skupni stroški, vnosi skupnih avtov, potni stroški
-// in plačila (poravnave). ?oseba=<ime> omeji na eno osebo, ?n= koliko vrstic.
+// in plačila (poravnave). ?oseba=<ime> omeji na eno osebo, ?n= koliko vrstic,
+// ?pogled=spremembe → dnevnik sprememb (AktualnoLog, 0023).
 
 type Kind = "strosek" | "avto" | "pot" | "placilo";
 type Item = {
@@ -37,7 +39,7 @@ const fmtDay = (d: string) => {
 export default async function AktualnoPage({
   searchParams,
 }: {
-  searchParams: Promise<{ oseba?: string; n?: string }>;
+  searchParams: Promise<{ oseba?: string; n?: string; pogled?: string }>;
 }) {
   const supabase = await createClient();
   const [user, params] = await Promise.all([getAuthUser(supabase), searchParams]);
@@ -49,7 +51,7 @@ export default async function AktualnoPage({
       supabase.from("kvit_cars").select("id, name, owners"),
       supabase
         .from("kvit_car_records")
-        .select("id, car_id, day, created_at, description, price, paid_by, settled")
+        .select("id, car_id, day, created_at, description, price, paid_by, settled, settled_pairs")
         .not("price", "is", null),
       supabase.from("kvit_shared_expenses").select("*"),
       supabase.from("kvit_trips").select("*"),
@@ -92,7 +94,7 @@ export default async function AktualnoPage({
         detail: `${car.name} · ${formatEur(Number(r.price))} · plačal ${r.paid_by === me ? "ti" : r.paid_by}`,
         other,
         mine,
-        status: r.settled ? "poravnano" : "odprto",
+        status: r.settled || r.settled_pairs.includes(pairKey(me, other)) ? "poravnano" : "odprto",
       });
     }
   }
@@ -168,9 +170,11 @@ export default async function AktualnoPage({
     months.set(k, [...(months.get(k) ?? []), i]);
   }
 
-  const href = (oseba: string | null, n?: number) => {
+  const log = params.pogled === "spremembe";
+  const href = (oseba: string | null, n?: number, spremembe = log) => {
     const q = new URLSearchParams();
     if (oseba) q.set("oseba", oseba);
+    if (spremembe) q.set("pogled", "spremembe");
     if (n) q.set("n", String(n));
     const s = q.toString();
     return s ? `/aktualno?${s}` : "/aktualno";
@@ -190,6 +194,27 @@ export default async function AktualnoPage({
           <h1 className="text-lg font-semibold">Aktualno — zgodovina</h1>
           <p className="text-xs text-gray-500 dark:text-gray-400">Transakcije med tabo in ostalima</p>
         </div>
+      </div>
+
+      <div className="flex gap-4 border-b border-gray-200 text-sm font-medium dark:border-gray-800">
+        {[
+          { id: false, label: "Transakcije" },
+          { id: true, label: "Spremembe" },
+        ].map((v) => (
+          <Link
+            key={v.label}
+            href={href(person, undefined, v.id)}
+            replace
+            className={clsx(
+              "-mb-px border-b-2 px-1 pb-2",
+              log === v.id
+                ? "border-rose-500 text-gray-900 dark:text-gray-100"
+                : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+            )}
+          >
+            {v.label}
+          </Link>
+        ))}
       </div>
 
       <div
@@ -213,7 +238,16 @@ export default async function AktualnoPage({
         ))}
       </div>
 
-      {page.length === 0 ? (
+      {log ? (
+        <AktualnoLog
+          me={me}
+          person={person}
+          limit={limit}
+          userId={user.id}
+          nameOf={new Map((members ?? []).map((m) => [m.user_id, firstName(m.display_name)]))}
+          moreHref={href(person, limit + PAGE)}
+        />
+      ) : page.length === 0 ? (
         <div className={clsx(CARD, "p-5 text-center text-sm text-gray-500 dark:text-gray-400")}>Ni transakcij.</div>
       ) : (
         [...months].map(([k, list]) => (
@@ -256,7 +290,7 @@ export default async function AktualnoPage({
         ))
       )}
 
-      {shown.length > page.length && (
+      {!log && shown.length > page.length && (
         <Link
           href={href(person, limit + PAGE)}
           replace
