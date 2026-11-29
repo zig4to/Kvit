@@ -489,11 +489,20 @@ async function myFirstName(c: Ctx) {
 
 // „Poravnaj“ skupnih stroškov avtov. Dolžnik plačilo samo prijavi (čaka na
 // potrditev upnika); upnik, ki je denar dobil, poravna takoj.
-export async function settleCarsAction(): Promise<KvitResult> {
+export async function settleCarsAction(withName?: string): Promise<KvitResult> {
   const c = await ctx();
   if (c.error !== undefined) return { error: c.error };
   const me = await myFirstName(c);
-  const balance = await getCarBalance(c.supabase, me);
+  const full = await getCarBalance(c.supabase, me);
+  // Poravnava z eno osebo: samo dolg in vnosi tega para.
+  const pair = (d: { from: string; to: string }) =>
+    !withName || (d.from === me && d.to === withName) || (d.from === withName && d.to === me);
+  const balance = {
+    owed: full.owed.filter(pair),
+    reasons: full.reasons
+      .map((r) => ({ ...r, debts: r.debts.filter(pair) }))
+      .filter((r) => r.debts.length > 0),
+  };
   // Poravnava po parih: samo vnosi, pri katerih sem udeležen. Če komu dolgujem
   // (neto), plačilo čaka na potrditev upnika — z vnosi tega para; dolgov drugih
   // do mene se takrat ne dotakne (gumb pove „Si plačal …?“). Če samo terjam,

@@ -162,7 +162,11 @@ Uporabnik brez gospodinjstva vidi `Onboarding`.
 
 Sin vidi svoje kartice (`Card`; cela kartica je povezava, razen
 `whole={false}`, kjer je povezava samo glava, ker so v vsebini gumbi):
-1. **Aktualno** → `CarBalance` (skupni stroški avtov iz mojega pogleda:
+1. **Aktualno** → `CarBalance` — samo dolgovi med mano in vsako drugo osebo
+   (stroški med drugima dvema se ne kažejo); **ena zložljiva vrstica na
+   osebo** („Nejc ti dolguje X €“), ki odpre svoj Račun (samo dolgovi tega
+   para) in svoj Poravnaj (`settleCarsAction(withName)`). Prej
+   (skupni stroški avtov iz mojega pogleda:
    rdeče „Nejcu dolguješ X €“ / zeleno „Žiga ti dolguje X €“ z rožnato
    puščico desno; pod črto, privzeto zloženo (`<details>`, `collapsible`),
    seznam razlogov „Zimske Gume · Berlingo · plačal Nejc 365 € (pol

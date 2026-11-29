@@ -44,7 +44,8 @@ export default function CarBalance({
   const { myName, owed, reasons, pending, trips } = balance;
   // Dialog potnega stroška: null = zaprt, "nov" = dodaj, sicer urejanje (čaka).
   const [tripEdit, setTripEdit] = useState<KvitTrip | "nov" | null>(null);
-  const [confirm, setConfirm] = useState(false);
+  // Poravnava s kom (ime) čaka na potrditev v vrstici te osebe.
+  const [confirm, setConfirm] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, startTransition] = useTransition();
   // Dialog skupnega stroška: null = zaprt, "nov" = dodaj, sicer urejanje.
@@ -77,56 +78,63 @@ export default function CarBalance({
       setError(null);
       const res = await fn();
       if (res.error) setError(res.error);
-      setConfirm(false);
+      setConfirm(null);
     });
 
-  const iOwe = owed.filter((o) => o.from === myName);
-  const owedToMe = owed.filter((o) => o.to === myName);
-  const others = owed.filter((o) => o.from !== myName && o.to !== myName);
+  // Samo moji dolgovi: vsaka druga oseba posebej (stroški med drugima dvema se ne kažejo).
+  const people = owed
+    .filter((o) => o.from === myName || o.to === myName)
+    .map((o) => (o.to === myName ? { name: o.from, amount: o.amount, owesMe: true } : { name: o.to, amount: o.amount, owesMe: false }));
+  const pairReasons = (other: string) => reasons.filter((r) => r.debts.some((d) => isPair(d, myName, other)));
 
-  const owedLines = (
-    <div className="min-w-0 flex-1 space-y-1">
-      {iOwe.map((o) => (
-        <p key={o.to} className="text-base">
-          {dative(o.to)} dolguješ{" "}
-          <span className="font-bold tabular-nums text-rose-600 dark:text-rose-400">{formatEur(o.amount)}</span>
-        </p>
-      ))}
-      {owedToMe.map((o) => (
-        <p key={o.from} className="text-base font-semibold text-emerald-600 dark:text-emerald-400">
-          {o.from} ti dolguje <span className="font-bold tabular-nums">{formatEur(o.amount)}</span>
-        </p>
-      ))}
-      {others.map((o) => (
-        <p key={o.from + o.to} className="text-base">
-          {o.from} dolguje {dative(o.to)}{" "}
-          <span className="font-bold tabular-nums">{formatEur(o.amount)}</span>
-        </p>
-      ))}
-    </div>
-  );
+  const settle = (other: string, owesMe: boolean, amount: number) =>
+    confirm === other ? (
+      <div className="mt-3 flex flex-wrap items-center justify-end gap-2 text-sm">
+        <span className="mr-auto">
+          {owesMe
+            ? `Si dobil ${formatEur(amount)} od ${other === "Mama" ? "mame" : /a$/.test(other) ? other.replace(/a$/, "e") : other + "a"}? Vnosi se označijo kot poravnani.`
+            : `Si plačal ${dative(other)} ${formatEur(amount)}? ${other} mora plačilo še potrditi.`}
+        </span>
+        <Button variant="secondary" onClick={() => setConfirm(null)}>
+          Prekliči
+        </Button>
+        <Button disabled={busy} onClick={() => run(() => settleCarsAction(other))}>
+          {owesMe ? "Poravnaj" : "Da, plačal sem"}
+        </Button>
+      </div>
+    ) : (
+      <Button variant="secondary" className="mt-3 w-full" onClick={() => setConfirm(other)}>
+        <IconCheck /> Poravnaj
+      </Button>
+    );
 
-  const settle = confirm ? (
-    <div className="mt-3 flex flex-wrap items-center justify-end gap-2 text-sm">
-      <span className="mr-auto">
-        {iOwe.length > 0
-          ? `Si plačal ${iOwe.map((o) => `${dative(o.to)} ${formatEur(o.amount)}`).join(", ")}? ${iOwe
-              .map((o) => o.to)
-              .join(" in ")} mora plačilo še potrditi.`
-          : "Si dobil denar? Vsi odprti vnosi se označijo kot poravnani."}
-      </span>
-      <Button variant="secondary" onClick={() => setConfirm(false)}>
-        Prekliči
-      </Button>
-      <Button disabled={busy} onClick={() => run(settleCarsAction)}>
-        {iOwe.length > 0 ? "Da, plačal sem" : "Poravnaj"}
-      </Button>
-    </div>
-  ) : (
-    <Button variant="secondary" className="mt-3 w-full" onClick={() => setConfirm(true)}>
-      <IconCheck /> Poravnaj
-    </Button>
-  );
+  // Ena vrstica na osebo („Nejc ti dolguje X €“), odpre se njen račun in Poravnaj.
+  const personRows = people.map((p) => (
+    <details key={p.name} className="group">
+      <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+        <p className="min-w-0 flex-1 text-base">
+          {p.owesMe ? (
+            <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+              {p.name} ti dolguje <span className="font-bold tabular-nums">{formatEur(p.amount)}</span>
+            </span>
+          ) : (
+            <>
+              {dative(p.name)} dolguješ{" "}
+              <span className="font-bold tabular-nums text-rose-600 dark:text-rose-400">{formatEur(p.amount)}</span>
+            </>
+          )}
+        </p>
+        <IconChevronDown
+          aria-label="Račun"
+          className="h-5 w-5 flex-shrink-0 text-rose-500 transition-transform group-open:rotate-180"
+        />
+      </summary>
+      <div className="mt-2 mb-1 border-t border-black/5 pt-2 dark:border-white/10">
+        <ReasonList reasons={pairReasons(p.name)} myName={myName} other={p.name} className="" onEdit={onEdit} />
+        {settle(p.name, p.owesMe, p.amount)}
+      </div>
+    </details>
+  ));
 
   const addButton = names && (
     <>
@@ -213,7 +221,8 @@ export default function CarBalance({
     );
   });
 
-  if (owed.length === 0 && pending.length === 0) {
+  const myPending = pending.filter((p) => p.from_name === myName || p.to_name === myName);
+  if (people.length === 0 && myPending.length === 0) {
     return (
       <div className="space-y-3">
         {tripRequests}
@@ -229,14 +238,14 @@ export default function CarBalance({
   return (
     <div className="space-y-3">
       {tripRequests}
-      {pending.map((p) =>
+      {myPending.map((p) =>
         p.to_name === myName ? (
           <div key={p.id} className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-900 dark:bg-emerald-950/40">
             <p className="text-sm text-emerald-900 dark:text-emerald-200">
               <span className="font-semibold">{p.from_name}</span> pravi, da ti je plačal{" "}
               <span className="font-bold tabular-nums">{formatEur(p.amount)}</span>.
             </p>
-            <Reasons reasons={p.reasons} myName={myName} collapsible={collapsible} />
+            <Reasons reasons={p.reasons} myName={myName} other={p.from_name} collapsible={collapsible} />
             <div className="mt-2 flex justify-end gap-2">
               <Button variant="secondary" disabled={busy} onClick={() => run(() => rejectCarSettlementAction(p.id))}>
                 Zavrni
@@ -252,46 +261,17 @@ export default function CarBalance({
               Plačal si {dative(p.to_name)} <span className="font-bold tabular-nums">{formatEur(p.amount)}</span> —{" "}
               čaka na potrditev ({p.to_name}).
             </p>
-            <Reasons reasons={p.reasons} myName={myName} collapsible={collapsible} />
+            <Reasons reasons={p.reasons} myName={myName} other={p.to_name} collapsible={collapsible} />
             <div className="mt-2 flex justify-end">
               <Button variant="secondary" disabled={busy} onClick={() => run(() => rejectCarSettlementAction(p.id))}>
                 Prekliči
               </Button>
             </div>
           </div>
-        ) : (
-          <p key={p.id} className="text-sm text-gray-600 dark:text-gray-400">
-            {p.from_name} je plačal {dative(p.to_name)} {formatEur(p.amount)} — čaka na potrditev.
-          </p>
-        )
+        ) : null
       )}
 
-      {owed.length > 0 && (
-        <div>
-          {collapsible ? (
-            // Zneski z drobno puščico desno; razlogi in Poravnaj pod črto so zloženi.
-            <details className="group">
-              <summary className="flex cursor-pointer list-none items-start gap-2 [&::-webkit-details-marker]:hidden">
-                {owedLines}
-                <IconChevronDown
-                  aria-label="Podrobnosti"
-                  className="mt-1 h-5 w-5 flex-shrink-0 text-rose-500 transition-transform group-open:rotate-180"
-                />
-              </summary>
-              <div className="mt-2 border-t border-black/5 pt-2 dark:border-white/10">
-                <ReasonList reasons={reasons} myName={myName} className="" onEdit={onEdit} />
-                {settle}
-              </div>
-            </details>
-          ) : (
-            <>
-              {owedLines}
-              <Reasons reasons={reasons} myName={myName} collapsible={false} onEdit={onEdit} />
-              {settle}
-            </>
-          )}
-        </div>
-      )}
+      {personRows.length > 0 && <div className="space-y-2">{personRows}</div>}
       {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
       {addButton}
     </div>
@@ -301,11 +281,13 @@ export default function CarBalance({
 function Reasons({
   reasons,
   myName,
+  other,
   collapsible,
   onEdit,
 }: {
   reasons: CarReason[];
   myName: string;
+  other: string;
   collapsible: boolean;
   onEdit?: (e: KvitSharedExpense) => void;
 }) {
@@ -313,7 +295,7 @@ function Reasons({
   if (collapsible) {
     return (
       <Details count={reasons.length}>
-        <ReasonList reasons={reasons} myName={myName} className="" />
+        <ReasonList reasons={reasons} myName={myName} other={other} className="" />
       </Details>
     );
   }
@@ -321,6 +303,7 @@ function Reasons({
     <ReasonList
       reasons={reasons}
       myName={myName}
+      other={other}
       onEdit={onEdit}
       className="mt-2 border-t border-black/5 pt-2 dark:border-white/10"
     />
@@ -346,17 +329,24 @@ function Details({ count, children }: { count: number; children: React.ReactNode
 function ReasonList({
   reasons,
   myName,
+  other,
   className,
   onEdit,
 }: {
   reasons: CarReason[];
   myName: string;
+  /** Samo dolgovi med mano in to osebo. */
+  other: string;
   className: string;
   onEdit?: (e: KvitSharedExpense) => void;
 }) {
   const me = (n: string) => (n === myName ? "ti" : n);
   const mine = (x: CarReason) =>
-    round2(x.debts.reduce((a, d) => a + (d.to === myName ? d.amount : d.from === myName ? -d.amount : 0), 0));
+    round2(
+      x.debts
+        .filter((d) => isPair(d, myName, other))
+        .reduce((a, d) => a + (d.to === myName ? d.amount : -d.amount), 0)
+    );
   const sum = round2(reasons.reduce((a, x) => a + mine(x), 0));
   const col = "w-20 flex-shrink-0 text-right tabular-nums";
   return (
@@ -433,6 +423,9 @@ function ReasonList({
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+// Dolg med a in b (v katerikoli smeri).
+const isPair = (d: { from: string; to: string }, a: string, b: string) =>
+  (d.from === a && d.to === b) || (d.from === b && d.to === a);
 const NUM = new Intl.NumberFormat("sl-SI", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // 182,50 / −15,00 (brez €, da je stolpec ozek)
 const signed = (n: number) => (n < 0 ? `−${NUM.format(-n)}` : n > 0 ? `+${NUM.format(n)}` : NUM.format(n));
