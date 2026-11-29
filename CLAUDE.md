@@ -87,6 +87,7 @@ v številke.
 | `0021_car_record_settled_pairs` | `kvit_car_records.settled_pairs text[]` — delna poravnava: vnos, ki ga plača nelastnik (dva dolžnika), poravna samo par (`pairKey` „Mama\|Žiga“, `openRecordDebts` v `cars.ts`); `settled` šele, ko so poravnani vsi pari (`settleRecordPairs` v akcijah); čakajoča poravnava v `getCarBalance` skrije samo dolg svojega para |
 | `0022_debt_log` | `kvit_debt_log` — dnevnik sprememb Skupnega dolga (`action` `dolg_dodan`/`dolg_urejen`/`dolg_izbrisan`/`odplacilo_dodano`/`odplacilo_urejeno`/`odplacilo_izbrisano`/`odplacilo_potrjeno`/`odplacilo_zavrnjeno`, `actor`, `old`/`new` jsonb, `at` = `clock_timestamp()`); pišeta ga samo sprožilca na `kvit_debts` in `kvit_debt_payments` (security definer), RLS samo branje; obstoječi dolgovi in odplačila vpisani kot „dodano“. Prikaz: `/zgodovina?zavihek=dolg` → „Spremembe“ (`ChangeLog`) |
 | `0023_aktualno_log` | `kvit_aktualno_log` — dnevnik sprememb Aktualno (`source` `strosek`/`avto`/`pot`/`placilo`, `action` `dodano`/`urejeno`/`izbrisano`/`potrjeno`/`zavrnjeno`/`poravnano`/`odprto`, `people` = vpleteni imena, `old`/`new` = cela vrstica jsonb (+ `car`), `actor`); en sprožilec `kvit_aktualno_log_row` na `kvit_shared_expenses`, `kvit_car_records` (samo s ceno in ≥ 2 vpletenima), `kvit_trips`, `kvit_car_settlements`; RLS samo branje; obstoječi vnosi kot „dodano“. Prikaz: `/aktualno?pogled=spremembe` (`AktualnoLog`, filter `people @> {jaz[, oseba]}`) |
+| `0024_routes` | `kvit_routes` (`from_place`, `to_place`, `km > 0`) — znane relacije za potni strošek (`TripDialog` → `Routes`, `saveRouteAction` / `deleteRouteAction`); RLS `for all` prek gospodinjstva; začetne Dom – Ljubljana 60, Dom – Škofja Loka 16, Dom – Selca 40 |
 
 **RLS:** `kvit_my_household()` (security definer). Vsi člani berejo vse v
 gospodinjstvu. Meseci, vnosi in dolgovi: **piše samo lastnik**
@@ -183,7 +184,10 @@ Sin vidi svoje kartice (`Card`; cela kartica je povezava, razen
    znesek (/ dolžniki), Znesek (vsak). Klik na strošek v razlogih ga uredi
    ali izbriše (urejanje: en dolžnik). Desno od njega (50/50, samo z
    `trip` prop) **Potni strošek** → `TripDialog`: avto (uporabnik =
-   `kvit_cars.driver`), kdo je vozil, km, poraba (iz avta), cena goriva
+   `kvit_cars.driver`), kdo je vozil, km (pod poljem znane relacije
+   `kvit_routes`, npr. „Dom – Ljubljana · 60 km“ — klik vpiše km in
+   opombo, ponoven klik odznači; „+ Dodaj relacijo“ = od, do, km, v tem
+   načinu × izbriše relacijo), poraba (iz avta), cena goriva
    (`getFuelPrices`, `src/lib/data/fuel.ts`: mediana NMB-95/dizel z
    goriva.si okoli Ljubljane, 1 h predpomnjeno, sicer zadnja uporabljena cena),
    `tripCost` (`cars.ts`). Vnese voznik ali uporabnik, druga stran potrdi

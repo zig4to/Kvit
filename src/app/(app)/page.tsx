@@ -22,13 +22,14 @@ export default async function HomePage() {
   if (!user) return null;
 
   const current = monthKey();
-  const [ledgers, debts, membership, { data: members }, { data: cars }, fuelPrices] = await Promise.all([
+  const [ledgers, debts, membership, { data: members }, { data: cars }, fuelPrices, { data: routes }] = await Promise.all([
     getLedgers(supabase, current),
     getDebts(supabase),
     getMembership(supabase, user.id),
     supabase.from("kvit_members").select("display_name, role").order("joined_at"),
     supabase.from("kvit_cars").select("id, name, driver, fuel, consumption").order("position").order("created_at"),
     getFuelPrices(supabase),
+    supabase.from("kvit_routes").select("id, from_place, to_place, km").order("created_at"),
   ]);
 
   // Aktualno: imena vseh članov (sinova najprej, mama na koncu) za obrazca
@@ -42,7 +43,12 @@ export default async function HomePage() {
     ),
   ];
   const roles = Object.fromEntries((members ?? []).map((m) => [firstName(m.display_name), m.role]));
-  const trip = { cars: cars ?? [], fuelPrices, roles };
+  const trip = {
+    cars: cars ?? [],
+    fuelPrices,
+    roles,
+    routes: (routes ?? []).map((r) => ({ id: r.id, label: `${r.from_place} – ${r.to_place}`, km: Number(r.km) })),
+  };
   const aktualno = async (myName: string) => (
     <CarBalance balance={await getCarBalance(supabase, myName, user.id)} collapsible names={names} trip={trip} />
   );

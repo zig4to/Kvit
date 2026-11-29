@@ -1,14 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import Modal from "@/components/ui/Modal";
 import { Field, Input } from "@/components/ui/Input";
 import { FormButtons, useSubmit } from "@/components/kvit/FormParts";
 import { Segmented } from "@/components/kvit/EntryDialog";
-import { deleteTripAction, saveTripAction } from "@/actions/kvit";
+import { deleteRouteAction, deleteTripAction, saveRouteAction, saveTripAction } from "@/actions/kvit";
 import { todayIso } from "@/lib/kvit/balance";
 import { dative, tripCost } from "@/lib/kvit/cars";
-import { formatEur } from "@/lib/kvit/text";
+import { formatEur, kmText } from "@/lib/kvit/text";
 import type { FuelPrices } from "@/lib/data/fuel";
 import type { FuelType, KvitTrip } from "@/lib/types/database.types";
 
@@ -19,6 +20,9 @@ export type TripCar = {
   fuel: FuelType | null;
   consumption: number | null;
 };
+
+// Znana relacija (kvit_routes, 0024): klik vpiše kilometre (in opombo).
+export type TripRoute = { id: string; label: string; km: number };
 
 const dec = (n: number | null | undefined, digits: number) =>
   n == null ? "" : n.toFixed(digits).replace(/\.?0+$/, "").replace(".", ",");
@@ -39,6 +43,7 @@ export default function TripDialog({
   roles,
   cars,
   fuelPrices,
+  routes,
 }: {
   open: boolean;
   onClose: () => void;
@@ -48,6 +53,7 @@ export default function TripDialog({
   roles: Record<string, "sin" | "mama">;
   cars: TripCar[];
   fuelPrices: FuelPrices;
+  routes: TripRoute[];
 }) {
   return (
     <Modal open={open} onClose={onClose} title={trip ? "Uredi potni strošek" : "Potni strošek"}>
@@ -61,6 +67,7 @@ export default function TripDialog({
           roles={roles}
           cars={cars.filter((c) => c.driver)}
           fuelPrices={fuelPrices}
+          routes={routes}
         />
       )}
     </Modal>
@@ -75,6 +82,7 @@ function TripForm({
   roles,
   cars,
   fuelPrices,
+  routes,
 }: {
   onClose: () => void;
   trip?: KvitTrip;
@@ -83,6 +91,7 @@ function TripForm({
   roles: Record<string, "sin" | "mama">;
   cars: TripCar[];
   fuelPrices: FuelPrices;
+  routes: TripRoute[];
 }) {
   // Privzeto: prvi avto, ki ni moj, vozil sem jaz.
   const [carId, setCarId] = useState(trip?.car_id ?? (cars.find((c) => c.driver !== myName) ?? cars[0])?.id ?? "");
@@ -95,6 +104,7 @@ function TripForm({
   const [price, setPrice] = useState(dec(trip?.fuel_price ?? priceFor(car)?.price, 3));
   const [day, setDay] = useState(trip?.day ?? todayIso());
   const [note, setNote] = useState(trip?.note ?? "");
+  const [routeId, setRouteId] = useState<string | null>(null);
   const [fromDebt, setFromDebt] = useState(trip?.from_debt ?? false);
   const { error, setError, pending, run } = useSubmit(onClose);
 
@@ -163,7 +173,7 @@ function TripForm({
       className="space-y-4"
     >
       <div>
-        <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">Avto</p>
+        <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">Kateri avto se je vozil?</p>
         <Segmented value={carId} options={cars.map((c) => ({ id: c.id, label: c.name }))} onChange={chooseCar} />
         {owner && (
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
@@ -186,6 +196,22 @@ function TripForm({
           value={km}
           onChange={(e) => setKm(e.target.value)}
           className="text-lg font-semibold"
+        />
+        <Routes
+          routes={routes}
+          activeId={routeId !== null && parse(km) === routes.find((r) => r.id === routeId)?.km ? routeId : null}
+          onPick={(r) => {
+            // Ponoven klik na izbrano relacijo jo odznači.
+            if (r.id === routeId && parse(km) === r.km) {
+              setRouteId(null);
+              setKm("");
+              if (note === r.label) setNote("");
+              return;
+            }
+            setRouteId(r.id);
+            setKm(dec(r.km, 1));
+            if (!note.trim() || routes.some((x) => x.label === note)) setNote(r.label);
+          }}
         />
       </Field>
 
@@ -272,5 +298,126 @@ function TripForm({
         onDelete={trip ? () => run(() => deleteTripAction(trip.id)) : undefined}
       />
     </form>
+  );
+}
+
+// Seznam znanih relacij + „Dodaj relacijo“ (od kod, kam, km). Ni gnezden
+// obrazec (je znotraj obrazca potnega stroška): Enter doda relacijo.
+function Routes({
+  routes,
+  activeId,
+  onPick,
+}: {
+  routes: TripRoute[];
+  activeId: string | null;
+  onPick: (r: TripRoute) => void;
+}) {
+  const router = useRouter();
+  const [adding, setAdding] = useState(false);
+  const [from, setFrom] = useState("Dom");
+  const [to, setTo] = useState("");
+  const [km, setKm] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+
+  const add = () => {
+    const kmN = parse(km);
+    if (!from.trim() || !to.trim()) return setError("Vpiši oba kraja.");
+    if (!kmN) return setError("Vpiši kilometre.");
+    setError(null);
+    start(async () => {
+      const r = await saveRouteAction({ from, to, km: kmN });
+      if (r.error) return setError(r.error);
+      setTo("");
+      setKm("");
+      setAdding(false);
+      router.refresh();
+    });
+  };
+  const remove = (id: string) =>
+    start(async () => {
+      const r = await deleteRouteAction(id);
+      if (r.error) return setError(r.error);
+      router.refresh();
+    });
+  const enter = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      add();
+    }
+  };
+  const chip = "rounded-full border px-3 py-1 text-xs font-medium transition-colors";
+  const idle =
+    "border-gray-200 text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800";
+
+  return (
+    <div className="mt-2 space-y-2">
+      <div className="flex flex-wrap gap-1.5">
+        {routes.map((r) =>
+          adding ? (
+            <span key={r.id} className={`${chip} ${idle} inline-flex items-center gap-1 pr-1.5`}>
+              {r.label} · {kmText(r.km)} km
+              <button
+                type="button"
+                aria-label={`Izbriši ${r.label}`}
+                disabled={pending}
+                onClick={() => remove(r.id)}
+                className="rounded-full px-1 text-gray-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/15"
+              >
+                ×
+              </button>
+            </span>
+          ) : (
+            <button
+              key={r.id}
+              type="button"
+              onClick={() => onPick(r)}
+              className={`${chip} ${
+                activeId === r.id
+                  ? "border-rose-500 bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300"
+                  : idle
+              }`}
+            >
+              {r.label} · {kmText(r.km)} km
+            </button>
+          )
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            setAdding((a) => !a);
+            setError(null);
+          }}
+          className={`${chip} border-dashed ${idle}`}
+        >
+          {adding ? "Končano" : "+ Dodaj relacijo"}
+        </button>
+      </div>
+      {adding && (
+        <div className="rounded-lg border border-gray-200 p-2 dark:border-gray-700">
+          <div className="grid grid-cols-[1fr_1fr_5rem] gap-2">
+            <Input aria-label="Od" placeholder="Od" value={from} onChange={(e) => setFrom(e.target.value)} onKeyDown={enter} />
+            <Input aria-label="Do" placeholder="Do" value={to} onChange={(e) => setTo(e.target.value)} onKeyDown={enter} />
+            <Input
+              aria-label="Kilometri"
+              inputMode="decimal"
+              placeholder="km"
+              value={km}
+              onChange={(e) => setKm(e.target.value)}
+              onKeyDown={enter}
+            />
+          </div>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={add}
+            className="mt-2 w-full rounded-lg bg-rose-500 py-1.5 text-sm font-semibold text-white hover:bg-rose-600 disabled:opacity-60"
+          >
+            {pending ? "Shranjujem …" : "Shrani relacijo"}
+          </button>
+        </div>
+      )}
+      {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
+    </div>
   );
 }

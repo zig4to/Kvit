@@ -767,6 +767,30 @@ export async function deleteTripAction(id: string): Promise<KvitResult> {
   return done();
 }
 
+// Znana relacija za potni strošek (0024): od kod, kam, km.
+export async function saveRouteAction(input: { from: string; to: string; km: number }): Promise<KvitResult> {
+  const c = await ctx();
+  if (c.error !== undefined) return { error: c.error };
+  const from = input.from.trim().slice(0, 60);
+  const to = input.to.trim().slice(0, 60);
+  const km = Math.round(Number(input.km) * 10) / 10;
+  if (!from || !to) return { error: "Vpiši oba kraja." };
+  if (!Number.isFinite(km) || km <= 0 || km > 5000) return { error: "Vpiši kilometre." };
+  const { error } = await c.supabase
+    .from("kvit_routes")
+    .insert({ household_id: c.householdId, from_place: from, to_place: to, km });
+  if (error) return fail(undefined, "Relacije ni bilo mogoče shraniti.");
+  return done();
+}
+
+export async function deleteRouteAction(id: string): Promise<KvitResult> {
+  const c = await ctx();
+  if (c.error !== undefined) return { error: c.error };
+  const { error } = await c.supabase.from("kvit_routes").delete().eq("id", id);
+  if (error) return fail(undefined, "Brisanje ni uspelo.");
+  return done();
+}
+
 // Upnik zavrne ali dolžnik prekliče prijavljeno plačilo → dolg je spet odprt.
 export async function rejectCarSettlementAction(id: string): Promise<KvitResult> {
   const c = await ctx();

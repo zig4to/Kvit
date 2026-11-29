@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import Button from "@/components/ui/Button";
 import { IconCar, IconCheck, IconChevronDown, IconPlus } from "@/components/ui/icons";
 import ExpenseDialog from "@/components/kvit/ExpenseDialog";
-import TripDialog, { type TripCar } from "@/components/kvit/TripDialog";
+import TripDialog, { type TripCar, type TripRoute } from "@/components/kvit/TripDialog";
 import {
   confirmCarSettlementAction,
   confirmTripAction,
@@ -38,7 +38,7 @@ export default function CarBalance({
   /** Imena članov — z njimi se pokaže „Dodaj strošek“ in urejanje stroškov. */
   names?: string[];
   /** Podatki za „Potni strošek“ (samo domača stran). */
-  trip?: { cars: TripCar[]; fuelPrices: FuelPrices; roles: Record<string, "sin" | "mama"> };
+  trip?: { cars: TripCar[]; fuelPrices: FuelPrices; roles: Record<string, "sin" | "mama">; routes: TripRoute[] };
 }) {
   const router = useRouter();
   const { myName, owed, reasons, pending, trips } = balance;
@@ -158,6 +158,7 @@ export default function CarBalance({
           roles={trip.roles}
           cars={trip.cars}
           fuelPrices={trip.fuelPrices}
+          routes={trip.routes}
         />
       )}
       <ExpenseDialog

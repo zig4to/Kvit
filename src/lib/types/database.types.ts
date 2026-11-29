@@ -232,6 +232,17 @@ export type KvitTrip = {
   resolved_at: string | null;
 };
 
+// Znana relacija za potni strošek (0024).
+export type KvitRoute = {
+  id: string;
+  household_id: string;
+  from_place: string;
+  to_place: string;
+  km: number;
+  created_by: string | null;
+  created_at: string;
+};
+
 // Mesečni strošek gospodinjstva po kategoriji (0016).
 export type CostCategory = "telekom" | "elektrika" | "ogrevanje" | "hrana" | "komunala";
 export type KvitHouseholdCost = {
@@ -281,6 +292,7 @@ export type Database = {
       kvit_shared_expenses: Table<KvitSharedExpense, "label" | "amount" | "paid_by" | "owed_by" | "share">;
       kvit_aktualno_log: Table<KvitAktualnoLog, "household_id" | "source" | "row_id" | "action" | "people">;
       kvit_debt_log: Table<KvitDebtLog, "household_id" | "debt_user_id" | "debt_id" | "action">;
+      kvit_routes: Table<KvitRoute, "household_id" | "from_place" | "to_place" | "km">;
       kvit_trips: Table<
         KvitTrip,
         "car_id" | "driver_name" | "to_name" | "km" | "consumption" | "fuel_price" | "amount"
