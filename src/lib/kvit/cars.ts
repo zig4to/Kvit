@@ -93,3 +93,15 @@ export function tripCost(km: number, consumption: number, price: number) {
   if (!(km > 0) || !(consumption > 0) || !(price > 0)) return 0;
   return round2((km * consumption * price) / 100);
 }
+
+// Par oseb ne glede na smer (imena po abecedi): „Mama|Žiga“. Uporablja se za
+// delno poravnavo vnosa avta (kvit_car_records.settled_pairs, 0021).
+export function pairKey(a: string, b: string) {
+  return [a, b].sort().join("|");
+}
+
+// Dolgovi vnosa avta brez že poravnanih parov.
+export function openRecordDebts(r: SplitRecord & { settled_pairs?: string[] }, owners: string[]): Debt[] {
+  const done = new Set(r.settled_pairs ?? []);
+  return recordDebts(r, owners).filter((d) => !done.has(pairKey(d.from, d.to)));
+}

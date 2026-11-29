@@ -16,7 +16,7 @@ import type {
   KvitTrip,
 } from "@/lib/types/database.types";
 import { computeLedger, type LedgerRow } from "@/lib/kvit/balance";
-import { pairDebts, recordDebts, type Debt } from "@/lib/kvit/cars";
+import { openRecordDebts, pairDebts, pairKey, type Debt } from "@/lib/kvit/cars";
 import { getHouseholdCosts } from "@/lib/data/household-costs";
 import { kmText } from "@/lib/kvit/text";
 
@@ -224,7 +224,7 @@ export async function getCarBalance(supabase: Supa, myName: string, myUserId?: s
     supabase.from("kvit_cars").select("id, name, owners"),
     supabase
       .from("kvit_car_records")
-      .select("id, car_id, day, description, price, paid_by, settled")
+      .select("id, car_id, day, description, price, paid_by, settled, settled_pairs")
       .eq("settled", false)
       .not("price", "is", null)
       .order("day"),
@@ -256,7 +256,7 @@ export async function getCarBalance(supabase: Supa, myName: string, myUserId?: s
       paidBy: r.paid_by.trim(),
       price: r.price,
       share: Math.round((r.price / car.owners.length) * 100) / 100,
-      debts: recordDebts(r, car.owners),
+      debts: openRecordDebts(r, car.owners),
     };
   };
   const expReason = (e: (typeof openExp)[number]): CarReason => ({
@@ -282,18 +282,31 @@ export async function getCarBalance(supabase: Supa, myName: string, myUserId?: s
     debts: [{ from: t.driver_name, to: t.to_name, amount: t.amount }],
   });
   const pendingRows = (pending ?? []).map((p) => ({ ...p, amount: Number(p.amount) }));
-  const inPending = new Set(pendingRows.flatMap((p) => p.record_ids));
-  const reasonsOf = (ids: (id: string) => boolean) => [
-    ...open.filter((r) => ids(r.id)).map(toReason),
-    ...openExp.filter((e) => ids(e.id)).map(expReason),
-    ...openTrips.filter((t) => ids(t.id)).map(tripReason),
-  ];
-  const reasons = reasonsOf((id) => !inPending.has(id));
+  // Čakajoča poravnava pokrije samo dolgove svojega para (vnos avta ima lahko
+  // dva dolžnika — drugi par ostane odprt).
+  const pendingPairs = new Map<string, Set<string>>();
+  for (const p of pendingRows) {
+    for (const id of p.record_ids) {
+      const set = pendingPairs.get(id) ?? new Set<string>();
+      set.add(pairKey(p.from_name, p.to_name));
+      pendingPairs.set(id, set);
+    }
+  }
+  const all = [...open.map(toReason), ...openExp.map(expReason), ...openTrips.map(tripReason)];
+  const reasons = all
+    .map((r) => ({ ...r, debts: r.debts.filter((d) => !pendingPairs.get(r.id)?.has(pairKey(d.from, d.to))) }))
+    .filter((r) => r.debts.length > 0);
+  const pendingReasons = (p: (typeof pendingRows)[number]) => {
+    const key = pairKey(p.from_name, p.to_name);
+    return all
+      .filter((r) => p.record_ids.includes(r.id))
+      .map((r) => ({ ...r, debts: r.debts.filter((d) => pairKey(d.from, d.to) === key) }));
+  };
   return {
     myName,
     owed: pairDebts(reasons.flatMap((r) => r.debts)),
     reasons,
-    pending: pendingRows.map((p) => ({ ...p, reasons: reasonsOf((id) => p.record_ids.includes(id)) })),
+    pending: pendingRows.map((p) => ({ ...p, reasons: pendingReasons(p) })),
     trips: allTrips
       .filter((t) => t.status === "pending" && (t.driver_name === myName || t.to_name === myName))
       .map((t) => ({ ...t, mine: !!myUserId && t.created_by === myUserId })),

@@ -7,7 +7,7 @@ import { getAuthUser } from "@/lib/supabase/auth";
 import { addMonths } from "@/lib/kvit/balance";
 import { parseAmount } from "@/lib/kvit/text";
 import { firstName, getCarBalance } from "@/lib/data/kvit";
-import { tripCost } from "@/lib/kvit/cars";
+import { openRecordDebts, pairKey, tripCost } from "@/lib/kvit/cars";
 import type { CostCategory, EntryKind, EntryProof, FuelType } from "@/lib/types/database.types";
 
 export type KvitResult = { error?: string };
@@ -522,7 +522,7 @@ export async function settleCarsAction(withName?: string): Promise<KvitResult> {
     else if (debtorTo.size === 0 || !others.some((o) => creditorOf.has(o))) direct.push(r.id);
   }
   if (direct.length === 0 && debtorTo.size === 0) return {};
-  if (direct.length > 0 && !(await markSettled(c, direct))) return fail(undefined, "Poravnava ni uspela.");
+  if (direct.length > 0 && !(await markSettled(c, direct, me, withName))) return fail(undefined, "Poravnava ni uspela.");
   if (debtorTo.size > 0) {
     const { error } = await c.supabase.from("kvit_car_settlements").insert(
       balance.owed
@@ -549,7 +549,7 @@ export async function confirmCarSettlementAction(id: string): Promise<KvitResult
   const { data: s } = await c.supabase.from("kvit_car_settlements").select("*").eq("id", id).maybeSingle();
   if (!s || s.status !== "pending") return { error: "Poravnava ne čaka več na potrditev." };
   if (s.to_name !== me) return { error: `Plačilo lahko potrdi samo ${s.to_name}.` };
-  if (s.record_ids.length > 0 && !(await markSettled(c, s.record_ids))) {
+  if (s.record_ids.length > 0 && !(await markSettled(c, s.record_ids, s.to_name, s.from_name))) {
     return fail(undefined, "Potrditev ni uspela.");
   }
   const { error } = await c.supabase
@@ -560,14 +560,41 @@ export async function confirmCarSettlementAction(id: string): Promise<KvitResult
   return done();
 }
 
-// Poravnava pokrije vnose avtov in skupne stroške (id-ji iz obeh tabel).
-async function markSettled(c: Ctx, ids: string[]) {
+// Poravnava pokrije vnose avtov, skupne stroške in potne stroške (id-ji iz vseh
+// tabel). Vnos avta ima lahko dva dolžnika (plačal ni lastnik): poravna se samo
+// par me–withName (brez withName: vsi pari z mano); settled šele, ko so vsi.
+async function markSettled(c: Ctx, ids: string[], me: string, withName?: string) {
   const [records, expenses, trips] = await Promise.all([
-    c.supabase.from("kvit_car_records").update({ settled: true }).in("id", ids),
+    settleRecordPairs(c, ids, me, withName),
     c.supabase.from("kvit_shared_expenses").update({ settled: true }).in("id", ids),
     c.supabase.from("kvit_trips").update({ settled: true }).in("id", ids).eq("status", "confirmed"),
   ]);
-  return !records.error && !expenses.error && !trips.error;
+  return records && !expenses.error && !trips.error;
+}
+
+async function settleRecordPairs(c: Ctx, ids: string[], me: string, withName?: string) {
+  const { data: rows, error } = await c.supabase
+    .from("kvit_car_records")
+    .select("id, car_id, price, paid_by, settled, settled_pairs")
+    .in("id", ids)
+    .eq("settled", false);
+  if (error) return false;
+  if (!rows?.length) return true;
+  const { data: cars } = await c.supabase.from("kvit_cars").select("id, owners");
+  const owners = new Map((cars ?? []).map((x) => [x.id, x.owners]));
+  const results = await Promise.all(
+    rows.map((r) => {
+      const rec = { ...r, price: Number(r.price) };
+      const own = owners.get(r.car_id) ?? [];
+      const mine = openRecordDebts(rec, own).filter(
+        (d) => (d.from === me || d.to === me) && (!withName || d.from === withName || d.to === withName)
+      );
+      const pairs = [...new Set([...r.settled_pairs, ...mine.map((d) => pairKey(d.from, d.to))])];
+      const settled = openRecordDebts({ ...rec, settled_pairs: pairs }, own).length === 0;
+      return c.supabase.from("kvit_car_records").update({ settled_pairs: pairs, settled }).eq("id", r.id);
+    })
+  );
+  return results.every((x) => !x.error);
 }
 
 export type SharedExpenseInput = {
@@ -795,6 +822,8 @@ export async function saveCarRecordAction(input: CarRecordInput): Promise<KvitRe
     paid_by: input.paidBy.trim(),
     settled: input.settled,
     note: input.note.trim(),
+    // Ročno „ni poravnano“ → spet odprto za vse.
+    ...(input.settled ? {} : { settled_pairs: [] as string[] }),
   };
   const { error } = input.id
     ? await c.supabase.from("kvit_car_records").update(row).eq("id", input.id)

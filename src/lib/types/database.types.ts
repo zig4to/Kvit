@@ -111,6 +111,7 @@ export type KvitCarRecord = {
   price: number | null;
   paid_by: string;
   settled: boolean;
+  settled_pairs: string[]; // 0021: že poravnani pari („Mama|Žiga“), settled = vsi
   note: string;
   created_by: string | null;
   created_at: string;
@@ -167,6 +168,44 @@ export type KvitSharedExpense = {
 };
 
 export type FuelType = "bencin" | "dizel";
+
+// Dnevnik sprememb Aktualno (0023): skupni stroški, vnosi skupnih avtov,
+// potni stroški in plačila; people = vpleteni (imena). Piše ga samo baza.
+export type KvitAktualnoLog = {
+  id: string;
+  household_id: string;
+  source: "strosek" | "avto" | "pot" | "placilo";
+  row_id: string;
+  action: "dodano" | "urejeno" | "izbrisano" | "potrjeno" | "zavrnjeno" | "poravnano" | "odprto";
+  people: string[];
+  actor: string | null;
+  old: Record<string, unknown> | null;
+  new: Record<string, unknown> | null;
+  at: string;
+};
+
+// Dnevnik sprememb Skupnega dolga (0022) — piše ga samo baza (sprožilci).
+export type DebtLogAction =
+  | "dolg_dodan"
+  | "dolg_urejen"
+  | "dolg_izbrisan"
+  | "odplacilo_dodano"
+  | "odplacilo_urejeno"
+  | "odplacilo_izbrisano"
+  | "odplacilo_potrjeno"
+  | "odplacilo_zavrnjeno";
+export type KvitDebtLog = {
+  id: string;
+  household_id: string;
+  debt_user_id: string;
+  debt_id: string;
+  payment_id: string | null;
+  action: DebtLogAction;
+  actor: string | null;
+  old: Record<string, string | number | null> | null;
+  new: Record<string, string | number | null> | null;
+  at: string;
+};
 
 // Potni strošek (0020): driver_name je vozil avto uporabnika to_name in mu
 // dolguje amount. Druga stran (ne created_by) potrdi; from_debt → ob potrditvi
@@ -240,6 +279,8 @@ export type Database = {
       kvit_household_costs: Table<KvitHouseholdCost, "category" | "month" | "amount">;
       kvit_heating_periods: Table<KvitHeatingPeriod, "started_on" | "amount">;
       kvit_shared_expenses: Table<KvitSharedExpense, "label" | "amount" | "paid_by" | "owed_by" | "share">;
+      kvit_aktualno_log: Table<KvitAktualnoLog, "household_id" | "source" | "row_id" | "action" | "people">;
+      kvit_debt_log: Table<KvitDebtLog, "household_id" | "debt_user_id" | "debt_id" | "action">;
       kvit_trips: Table<
         KvitTrip,
         "car_id" | "driver_name" | "to_name" | "km" | "consumption" | "fuel_price" | "amount"
