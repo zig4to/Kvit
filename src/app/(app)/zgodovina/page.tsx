@@ -2,7 +2,8 @@ import Link from "next/link";
 import clsx from "@/lib/utils/clsx";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthUser } from "@/lib/supabase/auth";
-import { getCars, getDebts, getLedgers } from "@/lib/data/kvit";
+import { firstName, getCars, getDebts, getLedgers } from "@/lib/data/kvit";
+import type { KvitDebtLog } from "@/lib/types/database.types";
 import { monthKey, monthLabel } from "@/lib/kvit/balance";
 import { formatEur } from "@/lib/kvit/text";
 import type { SVGProps } from "react";
@@ -17,7 +18,8 @@ import {
 
 // Zgodovina po razdelkih (?zavihek=lajf|dolg|avti, privzeto lajf):
 // - Lajf: vsi vnosi osebe, po mesecih, s stanjem ob koncu meseca (?oseba=).
-// - Dolg: vsa odplačila (sin samo svoja, mama obeh sinov).
+// - Dolg: vsa odplačila (sin samo svoja, mama obeh sinov) in vse spremembe
+//   dolga (kvit_debt_log, 0022: vpis, urejanje, brisanje, potrditev, zavrnitev).
 // - Avti: vsi servisi in popravila vseh avtov, po mesecih.
 
 type Tab = "lajf" | "dolg" | "avti";
@@ -201,12 +203,17 @@ async function DebtHistory({
   members: { user_id: string; display_name: string; role: string }[];
 }) {
   const supabase = await createClient();
-  const debts = await getDebts(supabase);
+  const [debts, { data: logRows }] = await Promise.all([
+    getDebts(supabase),
+    supabase.from("kvit_debt_log").select("*").order("at", { ascending: false }),
+  ]);
+  const log = (logRows ?? []) as KvitDebtLog[];
+  const nameOf = new Map(members.map((m) => [m.user_id, firstName(m.display_name) || "Neznan"]));
   // Sin vidi samo svoj dolg, mama oba sinova.
   const people = members.filter((m) => m.role !== "mama" && (isMama || m.user_id === userId));
   const sections = people
     .map((m) => ({ member: m, debts: debts.filter((d) => d.user_id === m.user_id) }))
-    .filter((s) => s.debts.length > 0);
+    .filter((s) => s.debts.length > 0 || log.some((l) => l.debt_user_id === s.member.user_id));
   if (sections.length === 0) return <p className={EMPTY}>Ni vpisanega dolga.</p>;
 
   return (
@@ -263,10 +270,100 @@ async function DebtHistory({
                 ))}
               </ul>
             )}
+            <ChangeLog
+              entries={log.filter((l) => l.debt_user_id === member.user_id)}
+              nameOf={nameOf}
+              userId={userId}
+              showLabel={own.length > 1}
+            />
           </section>
         );
       })}
     </div>
+  );
+}
+
+// Spremembe dolga (0022), najnovejše na vrhu; zložljivo, privzeto odprto.
+function ChangeLog({
+  entries,
+  nameOf,
+  userId,
+  showLabel,
+}: {
+  entries: KvitDebtLog[];
+  nameOf: Map<string, string>;
+  userId: string;
+  showLabel: boolean;
+}) {
+  if (entries.length === 0) return null;
+  const eur = (v: unknown) => formatEur(Number(v));
+  const day = (v: unknown) => (typeof v === "string" ? fmtDay(v) : "—");
+  const who = (actor: string | null) => (actor === userId ? "ti" : actor ? (nameOf.get(actor) ?? "Neznan") : "sistem");
+  // Kaj se je spremenilo: „200,00 € → 250,00 €“ za vsako spremenjeno polje.
+  const diff = (o: KvitDebtLog["old"], n: KvitDebtLog["new"]) => {
+    const parts: string[] = [];
+    if (!o || !n) return parts;
+    if (o.label !== n.label) parts.push(`ime „${o.label}“ → „${n.label}“`);
+    if (Number(o.amount) !== Number(n.amount)) parts.push(`${eur(o.amount)} → ${eur(n.amount)}`);
+    if (o.day !== n.day) parts.push(`dan ${day(o.day)} → ${day(n.day)}`);
+    if (o.started_on !== n.started_on) parts.push(`začetek ${day(o.started_on)} → ${day(n.started_on)}`);
+    if ((o.note ?? "") !== (n.note ?? "")) parts.push(`opomba „${o.note || "—"}“ → „${n.note || "—"}“`);
+    return parts;
+  };
+  const text = (l: KvitDebtLog) => {
+    const v = l.new ?? l.old ?? {};
+    switch (l.action) {
+      case "dolg_dodan":
+        return { title: `Vpisan dolg ${eur(v.amount)}`, sub: showLabel ? String(v.label) : "" };
+      case "dolg_urejen":
+        return { title: "Urejen dolg", sub: diff(l.old, l.new).join(" · ") };
+      case "dolg_izbrisan":
+        return { title: `Izbrisan dolg ${eur(v.amount)}`, sub: showLabel ? String(v.label) : "" };
+      case "odplacilo_dodano":
+        return {
+          title: `Dodano odplačilo ${eur(v.amount)}`,
+          sub: [`za ${day(v.day)}`, v.note, v.status === "pending" && "čaka na potrditev"].filter(Boolean).join(" · "),
+        };
+      case "odplacilo_urejeno":
+        return { title: "Urejeno odplačilo", sub: diff(l.old, l.new).join(" · ") };
+      case "odplacilo_izbrisano":
+        return { title: `Izbrisano odplačilo ${eur(v.amount)}`, sub: `za ${day(v.day)}` };
+      case "odplacilo_potrjeno":
+        return { title: `Potrjeno odplačilo ${eur(v.amount)}`, sub: `za ${day(v.day)}` };
+      case "odplacilo_zavrnjeno":
+        return { title: `Zavrnjeno odplačilo ${eur(v.amount)}`, sub: `za ${day(v.day)}` };
+    }
+  };
+  const when = (at: string) =>
+    new Date(at).toLocaleString("sl-SI", {
+      timeZone: "Europe/Ljubljana",
+      day: "numeric",
+      month: "numeric",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  return (
+    <details open className="group border-t border-gray-100 dark:border-gray-800">
+      <summary className="flex cursor-pointer list-none items-center gap-1 px-4 py-2.5 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+        <IconChevronDown className="h-4 w-4 -rotate-90 transition-transform group-open:rotate-0" />
+        Spremembe ({entries.length})
+      </summary>
+      <ul className="divide-y divide-gray-100 dark:divide-gray-800">
+        {entries.map((l) => {
+          const t = text(l);
+          return (
+            <li key={l.id} className="px-4 py-2">
+              <p className="text-sm">{t.title}</p>
+              {t.sub && <p className="text-xs text-gray-600 dark:text-gray-300">{t.sub}</p>}
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                {when(l.at)} · {who(l.actor)}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
   );
 }
 
