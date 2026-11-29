@@ -80,7 +80,7 @@ export default function MamaDashboard({
   return (
     <div className="space-y-3">
       <section className="rounded-xl border border-rose-600 bg-white p-4 dark:border-rose-400 dark:bg-gray-900">
-        <Link href="/avti" className="-m-2 block rounded-lg p-2 hover:bg-gray-50 dark:hover:bg-gray-800/60">
+        <Link href="/aktualno" className="-m-2 block rounded-lg p-2 hover:bg-gray-50 dark:hover:bg-gray-800/60">
           <Header icon={<IconInfo className="h-5 w-5" />} title="Aktualno" subtitle="Skupni stroški" />
         </Link>
         <div className="mt-3">{aktualno}</div>

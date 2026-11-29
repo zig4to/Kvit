@@ -12,7 +12,7 @@ import { getFuelPrices } from "@/lib/data/fuel";
 import { IconBasket, IconCheck, IconChevronRight, IconHandCoins, IconInfo } from "@/components/ui/icons";
 
 // Domača stran: vsak član vidi svoje kartice (podatki prijavljenega člana).
-// 0. Aktualno — kdo komu dolguje za skupne avte in stroške (moj pogled) → /avti;
+// 0. Aktualno — kdo komu dolguje za skupne avte in stroške (moj pogled) → /aktualno (zgodovina);
 //    gumb „Dodaj strošek“ (ExpenseDialog)
 // 1. Lajf — stanje tekočega meseca (za doplačilo / dobropis / kvit) → /lajf
 // 2. Skupni dolg — preostanek dolga do mame in napredek odplačevanja → /dolg
@@ -119,7 +119,7 @@ export default async function HomePage() {
 
   return (
     <div className="space-y-3">
-      <Card href="/avti" whole={false} accent icon={<IconInfo className="h-5 w-5" />} title="Aktualno" subtitle="Skupni stroški">
+      <Card href="/aktualno" whole={false} accent icon={<IconInfo className="h-5 w-5" />} title="Aktualno" subtitle="Skupni stroški">
         <div className="mt-3">
           {carBalance}
         </div>

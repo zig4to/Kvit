@@ -1,0 +1,296 @@
+import Link from "next/link";
+import clsx from "@/lib/utils/clsx";
+import { createClient } from "@/lib/supabase/server";
+import { getAuthUser } from "@/lib/supabase/auth";
+import { firstName } from "@/lib/data/kvit";
+import { dative, recordDebts, type Debt } from "@/lib/kvit/cars";
+import { monthLabel } from "@/lib/kvit/balance";
+import { formatEur, kmText } from "@/lib/kvit/text";
+import { IconArrowLeft, IconCar, IconCheck, IconHandCoins, IconPlus, IconWrench } from "@/components/ui/icons";
+
+// Zgodovina Aktualno (klik na glavo kartice): vse transakcije med prijavljenim
+// in vsako od drugih oseb — skupni stroški, vnosi skupnih avtov, potni stroški
+// in plačila (poravnave). ?oseba=<ime> omeji na eno osebo, ?n= koliko vrstic.
+
+type Kind = "strosek" | "avto" | "pot" | "placilo";
+type Item = {
+  id: string;
+  day: string;
+  kind: Kind;
+  text: string;
+  detail: string;
+  other: string; // druga oseba
+  mine: number; // + meni dolguje / dobil sem, − dolgujem / plačal sem
+  status: "odprto" | "poravnano" | "caka" | "zavrnjeno" | "od-dolga";
+};
+
+const PAGE = 40;
+const CARD = "rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900";
+const NUM = new Intl.NumberFormat("sl-SI", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const signed = (n: number) => (n < 0 ? `−${NUM.format(-n)}` : n > 0 ? `+${NUM.format(n)}` : NUM.format(n));
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const fmtDay = (d: string) => {
+  const [, m, day] = d.split("-");
+  return `${Number(day)}. ${Number(m)}.`;
+};
+
+export default async function AktualnoPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ oseba?: string; n?: string }>;
+}) {
+  const supabase = await createClient();
+  const [user, params] = await Promise.all([getAuthUser(supabase), searchParams]);
+  if (!user) return null;
+
+  const [{ data: members }, { data: cars }, { data: records }, { data: expenses }, { data: trips }, { data: settlements }] =
+    await Promise.all([
+      supabase.from("kvit_members").select("user_id, display_name, role").order("joined_at"),
+      supabase.from("kvit_cars").select("id, name, owners"),
+      supabase
+        .from("kvit_car_records")
+        .select("id, car_id, day, created_at, description, price, paid_by, settled")
+        .not("price", "is", null),
+      supabase.from("kvit_shared_expenses").select("*"),
+      supabase.from("kvit_trips").select("*"),
+      supabase.from("kvit_car_settlements").select("*").neq("status", "rejected"),
+    ]);
+  const meRow = (members ?? []).find((m) => m.user_id === user.id);
+  if (!meRow) return null; // layout pokaže Onboarding
+  const me = firstName(meRow.display_name);
+  // Drugi dve osebi (sinova najprej, mama na koncu).
+  const others = [...(members ?? [])]
+    .sort((a, b) => Number(a.role === "mama") - Number(b.role === "mama"))
+    .map((m) => firstName(m.display_name))
+    .filter((n) => n && n !== me);
+  const person = others.includes(params.oseba ?? "") ? params.oseba! : null;
+  const limit = Math.max(PAGE, Math.min(1000, Number(params.n) || PAGE));
+
+  const items: Item[] = [];
+  // Moj delež dolgov z eno osebo (iz dolgov vnosa).
+  const withOther = (debts: Debt[], other: string) =>
+    round2(
+      debts
+        .filter((d) => (d.from === me && d.to === other) || (d.from === other && d.to === me))
+        .reduce((a, d) => a + (d.to === me ? d.amount : -d.amount), 0)
+    );
+
+  // Vnosi skupnih avtov (servis, popravilo …) s ceno.
+  const carById = new Map((cars ?? []).map((c) => [c.id, c]));
+  for (const r of records ?? []) {
+    const car = carById.get(r.car_id);
+    if (!car || car.owners.length < 2 || !r.paid_by.trim() || !(Number(r.price) > 0)) continue;
+    const debts = recordDebts({ price: Number(r.price), paid_by: r.paid_by, settled: false }, car.owners);
+    for (const other of others) {
+      const mine = withOther(debts, other);
+      if (mine === 0) continue;
+      items.push({
+        id: `${r.id}-${other}`,
+        day: r.day ?? r.created_at.slice(0, 10),
+        kind: "avto",
+        text: r.description.trim() || "Strošek avta",
+        detail: `${car.name} · ${formatEur(Number(r.price))} · plačal ${r.paid_by === me ? "ti" : r.paid_by}`,
+        other,
+        mine,
+        status: r.settled ? "poravnano" : "odprto",
+      });
+    }
+  }
+
+  // Skupni stroški (Dodaj strošek).
+  for (const e of expenses ?? []) {
+    const other = e.paid_by === me ? e.owed_by : e.owed_by === me ? e.paid_by : null;
+    if (!other) continue;
+    const share = Number(e.share);
+    items.push({
+      id: e.id,
+      day: e.day,
+      kind: "strosek",
+      text: e.label.trim() || "Strošek",
+      detail: `${formatEur(Number(e.amount))} · plačal ${e.paid_by === me ? "ti" : e.paid_by}`,
+      other,
+      mine: e.paid_by === me ? share : -share,
+      status: e.settled ? "poravnano" : "odprto",
+    });
+  }
+
+  // Potni stroški.
+  for (const t of trips ?? []) {
+    const other = t.driver_name === me ? t.to_name : t.to_name === me ? t.driver_name : null;
+    if (!other) continue;
+    const amount = Number(t.amount);
+    items.push({
+      id: t.id,
+      day: t.day,
+      kind: "pot",
+      text: `Potni strošek · ${kmText(Number(t.km))} km`,
+      detail: `${carById.get(t.car_id)?.name ?? "Avto"} · vozil ${t.driver_name === me ? "ti" : t.driver_name}${t.note ? ` · ${t.note}` : ""}`,
+      other,
+      mine: t.to_name === me ? amount : -amount,
+      status:
+        t.status === "pending"
+          ? "caka"
+          : t.status === "rejected"
+            ? "zavrnjeno"
+            : t.from_debt
+              ? "od-dolga"
+              : t.settled
+                ? "poravnano"
+                : "odprto",
+    });
+  }
+
+  // Plačila (poravnave): dolžnik je plačal upniku.
+  for (const s of settlements ?? []) {
+    const other = s.from_name === me ? s.to_name : s.to_name === me ? s.from_name : null;
+    if (!other) continue;
+    const amount = Number(s.amount);
+    items.push({
+      id: s.id,
+      day: (s.resolved_at ?? s.created_at).slice(0, 10),
+      kind: "placilo",
+      text: s.from_name === me ? `Plačal si ${dative(other)}` : `${other} ti je plačal`,
+      detail: s.status === "pending" ? "čaka na potrditev" : "poravnava",
+      other,
+      // Plačilo izravna dolg: kdor je plačal, je na boljšem.
+      mine: s.from_name === me ? amount : -amount,
+      status: s.status === "pending" ? "caka" : "poravnano",
+    });
+  }
+
+  const shown = items
+    .filter((i) => !person || i.other === person)
+    .sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
+  const page = shown.slice(0, limit);
+  const months = new Map<string, Item[]>();
+  for (const i of page) {
+    const k = i.day.slice(0, 7);
+    months.set(k, [...(months.get(k) ?? []), i]);
+  }
+
+  const href = (oseba: string | null, n?: number) => {
+    const q = new URLSearchParams();
+    if (oseba) q.set("oseba", oseba);
+    if (n) q.set("n", String(n));
+    const s = q.toString();
+    return s ? `/aktualno?${s}` : "/aktualno";
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2">
+        <Link
+          href="/"
+          aria-label="Nazaj"
+          className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
+        >
+          <IconArrowLeft className="h-5 w-5" />
+        </Link>
+        <div>
+          <h1 className="text-lg font-semibold">Aktualno — zgodovina</h1>
+          <p className="text-xs text-gray-500 dark:text-gray-400">Transakcije med tabo in ostalima</p>
+        </div>
+      </div>
+
+      <div
+        className="grid gap-1 rounded-lg bg-gray-100 p-1 dark:bg-gray-800"
+        style={{ gridTemplateColumns: `repeat(${others.length + 1}, minmax(0, 1fr))` }}
+      >
+        {[null, ...others].map((o) => (
+          <Link
+            key={o ?? "vsi"}
+            href={href(o)}
+            replace
+            className={clsx(
+              "rounded-md px-1 py-1.5 text-center text-sm font-medium",
+              person === o
+                ? "bg-white text-gray-900 shadow-sm dark:bg-gray-900 dark:text-gray-100"
+                : "text-gray-500 dark:text-gray-400"
+            )}
+          >
+            {o ?? "Vsi"}
+          </Link>
+        ))}
+      </div>
+
+      {page.length === 0 ? (
+        <div className={clsx(CARD, "p-5 text-center text-sm text-gray-500 dark:text-gray-400")}>Ni transakcij.</div>
+      ) : (
+        [...months].map(([k, list]) => (
+          <section key={k} className={CARD}>
+            <p className="border-b border-gray-100 px-4 py-2.5 font-semibold dark:border-gray-800">{monthLabel(k)}</p>
+            <ul className="divide-y divide-gray-100 dark:divide-gray-800">
+              {list.map((i) => (
+                <li key={i.id} className="flex items-start gap-3 px-4 py-2.5">
+                  <span className="mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-rose-100 text-rose-600 dark:bg-rose-950 dark:text-rose-400">
+                    <KindIcon kind={i.kind} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium" title={i.text}>
+                      {i.text}
+                    </p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      {fmtDay(i.day)} · {person ? "" : `${i.other} · `}
+                      {i.detail}
+                    </p>
+                  </div>
+                  <div className="flex-shrink-0 text-right">
+                    <p
+                      className={clsx(
+                        "text-sm font-semibold tabular-nums",
+                        i.status === "zavrnjeno"
+                          ? "text-gray-400 line-through"
+                          : i.mine > 0
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : "text-rose-600 dark:text-rose-400"
+                      )}
+                    >
+                      {signed(i.mine)}
+                    </p>
+                    <Status status={i.status} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))
+      )}
+
+      {shown.length > page.length && (
+        <Link
+          href={href(person, limit + PAGE)}
+          replace
+          scroll={false}
+          className="block rounded-lg border border-gray-200 py-2 text-center text-sm font-medium hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/60"
+        >
+          Naloži več
+        </Link>
+      )}
+    </div>
+  );
+}
+
+function KindIcon({ kind }: { kind: Kind }) {
+  const c = "h-4 w-4";
+  if (kind === "avto") return <IconWrench className={c} />;
+  if (kind === "pot") return <IconCar className={c} />;
+  if (kind === "placilo") return <IconHandCoins className={c} />;
+  return <IconPlus className={c} />;
+}
+
+function Status({ status }: { status: Item["status"] }) {
+  const map = {
+    odprto: { text: "odprto", tone: "text-gray-500 dark:text-gray-400" },
+    poravnano: { text: "poravnano", tone: "text-emerald-600 dark:text-emerald-400" },
+    caka: { text: "čaka", tone: "text-amber-600 dark:text-amber-400" },
+    zavrnjeno: { text: "zavrnjeno", tone: "text-gray-400" },
+    "od-dolga": { text: "od dolga", tone: "text-emerald-600 dark:text-emerald-400" },
+  } as const;
+  const s = map[status];
+  return (
+    <p className={clsx("flex items-center justify-end gap-0.5 text-xs", s.tone)}>
+      {(status === "poravnano" || status === "od-dolga") && <IconCheck className="h-3 w-3" />}
+      {s.text}
+    </p>
+  );
+}

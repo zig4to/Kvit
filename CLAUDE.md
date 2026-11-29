@@ -277,6 +277,11 @@ avto“. Trenutno: Passat zoom 1,35; Megane zoom 1,15, offset −10.
 
 ### Ostalo
 
+- `/aktualno` — glava kartice Aktualno (domača stran in mamina plošča):
+  zgodovina transakcij med mano in vsako drugo osebo (skupni stroški, vnosi
+  skupnih avtov po deležu, potni stroški, plačila/poravnave), po mesecih,
+  znesek iz mojega pogleda (+/−) in stanje (odprto / poravnano / čaka /
+  zavrnjeno / od dolga). Zavihki `?oseba=` (Vsi / ime), `?n=` „Naloži več“ (+40).
 - `/zgodovina` — strežniška stran z zavihki `?zavihek=lajf|dolg|avti`:
   **Lajf** (`?oseba=`, vsi meseci osebe z vsemi vnosi in stanjem ob koncu
   meseca), **Dolg** (vsa odplačila: sin samo svoja, mama obeh), **Avti**
