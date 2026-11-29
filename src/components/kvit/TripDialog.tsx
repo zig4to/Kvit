@@ -181,7 +181,6 @@ function TripForm({
       <Field label="Prevoženi kilometri" htmlFor="trip-km">
         <Input
           id="trip-km"
-          autoFocus
           inputMode="decimal"
           placeholder="npr. 120"
           value={km}
