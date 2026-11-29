@@ -7,7 +7,8 @@ import { getAuthUser } from "@/lib/supabase/auth";
 import { addMonths } from "@/lib/kvit/balance";
 import { parseAmount } from "@/lib/kvit/text";
 import { firstName, getCarBalance } from "@/lib/data/kvit";
-import type { CostCategory, EntryKind, EntryProof } from "@/lib/types/database.types";
+import { tripCost } from "@/lib/kvit/cars";
+import type { CostCategory, EntryKind, EntryProof, FuelType } from "@/lib/types/database.types";
 
 export type KvitResult = { error?: string };
 
@@ -428,6 +429,9 @@ export async function saveCarAction(input: {
   owners: string[];
   photoZoom?: number;
   photoOffset?: number;
+  driver?: string | null;
+  fuel?: FuelType | null;
+  consumption?: number | null;
 }): Promise<KvitResult & { id?: string }> {
   const c = await ctx();
   if (c.error !== undefined) return { error: c.error };
@@ -437,7 +441,20 @@ export async function saveCarAction(input: {
   if (owners.length === 0) return { error: "Izberi vsaj enega lastnika." };
   const offset = Math.min(40, Math.max(-40, Math.round(input.photoOffset ?? 0)));
   const zoom = Math.min(2.5, Math.max(1, Math.round((input.photoZoom ?? 1) * 100) / 100));
-  const row = { name, plate: input.plate.trim().toUpperCase(), owners, photo_zoom: zoom, photo_offset: offset };
+  const consumption =
+    input.consumption != null && Number.isFinite(input.consumption) && input.consumption > 0 && input.consumption < 50
+      ? Math.round(input.consumption * 10) / 10
+      : null;
+  const row = {
+    name,
+    plate: input.plate.trim().toUpperCase(),
+    owners,
+    photo_zoom: zoom,
+    photo_offset: offset,
+    driver: input.driver?.trim() || null,
+    fuel: input.fuel === "bencin" || input.fuel === "dizel" ? input.fuel : null,
+    consumption,
+  };
   if (input.id) {
     const { error } = await c.supabase.from("kvit_cars").update(row).eq("id", input.id);
     if (error) return fail(undefined, "Shranjevanje ni uspelo.");
@@ -536,11 +553,12 @@ export async function confirmCarSettlementAction(id: string): Promise<KvitResult
 
 // Poravnava pokrije vnose avtov in skupne stroške (id-ji iz obeh tabel).
 async function markSettled(c: Ctx, ids: string[]) {
-  const [records, expenses] = await Promise.all([
+  const [records, expenses, trips] = await Promise.all([
     c.supabase.from("kvit_car_records").update({ settled: true }).in("id", ids),
     c.supabase.from("kvit_shared_expenses").update({ settled: true }).in("id", ids),
+    c.supabase.from("kvit_trips").update({ settled: true }).in("id", ids).eq("status", "confirmed"),
   ]);
-  return !records.error && !expenses.error;
+  return !records.error && !expenses.error && !trips.error;
 }
 
 export type SharedExpenseInput = {
@@ -595,6 +613,120 @@ export async function deleteSharedExpenseAction(id: string): Promise<KvitResult>
   const c = await ctx();
   if (c.error !== undefined) return { error: c.error };
   const { error } = await c.supabase.from("kvit_shared_expenses").delete().eq("id", id);
+  if (error) return fail(undefined, "Brisanje ni uspelo.");
+  return done();
+}
+
+// ===== Potni stroški (0020) =====
+
+export type TripInput = {
+  id?: string;
+  carId: string;
+  driver: string; // kdo je vozil (dolžnik)
+  km: number;
+  consumption: number;
+  fuelPrice: number;
+  day: string;
+  note: string;
+  fromDebt: boolean;
+};
+
+// Potni strošek: kdor je vozil tuj avto, dolguje uporabniku avta gorivo.
+// Vnese ga katerakoli stran, potrdi druga (RPC kvit_confirm_trip).
+export async function saveTripAction(input: TripInput): Promise<KvitResult> {
+  const c = await ctx();
+  if (c.error !== undefined) return { error: c.error };
+  const me = await myFirstName(c);
+  const km = Math.round(input.km * 10) / 10;
+  const consumption = Math.round(input.consumption * 10) / 10;
+  const fuelPrice = Math.round(input.fuelPrice * 1000) / 1000;
+  if (!Number.isFinite(km) || km <= 0) return { error: "Vpiši prevožene kilometre." };
+  if (!Number.isFinite(consumption) || consumption <= 0 || consumption >= 50) return { error: "Vpiši povprečno porabo." };
+  if (!Number.isFinite(fuelPrice) || fuelPrice <= 0 || fuelPrice >= 10) return { error: "Vpiši ceno goriva." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.day)) return { error: "Neveljaven datum." };
+  const [{ data: car }, { data: members }] = await Promise.all([
+    c.supabase.from("kvit_cars").select("id, driver").eq("id", input.carId).maybeSingle(),
+    c.supabase.from("kvit_members").select("user_id, display_name, role"),
+  ]);
+  if (!car) return { error: "Izberi avto." };
+  const owner = car.driver?.trim();
+  if (!owner) return { error: "Avto nima nastavljenega uporabnika (Uredi avto)." };
+  const byName = new Map((members ?? []).map((m) => [firstName(m.display_name), m]));
+  if (!byName.has(input.driver)) return { error: "Izberi, kdo je vozil." };
+  if (input.driver === owner) return { error: `${owner} je uporabnik tega avta — ni potnega stroška.` };
+  if (me !== input.driver && me !== owner) return { error: "Potni strošek lahko vpišeta samo voznik in uporabnik avta." };
+  const amount = tripCost(km, consumption, fuelPrice);
+  if (amount <= 0) return { error: "Strošek poti mora biti večji od 0." };
+  // Odbij od dolga: samo ko mama dolguje sinu z odprtim dolgom.
+  const ownerMember = byName.get(owner);
+  let fromDebt = false;
+  if (input.fromDebt) {
+    if (byName.get(input.driver)?.role !== "mama" || ownerMember?.role !== "sin") {
+      return { error: "Od dolga se lahko odbije samo, ko mama dolguje sinu." };
+    }
+    fromDebt = true;
+  }
+  const row = {
+    car_id: car.id,
+    driver_name: input.driver,
+    to_name: owner,
+    km,
+    consumption,
+    fuel_price: fuelPrice,
+    amount,
+    day: input.day,
+    note: input.note.trim(),
+    from_debt: fromDebt,
+  };
+  const { error } = input.id
+    ? await c.supabase
+        .from("kvit_trips")
+        .update(row)
+        .eq("id", input.id)
+        .eq("status", "pending")
+        .eq("created_by", c.userId)
+    : await c.supabase.from("kvit_trips").insert({ ...row, household_id: c.householdId, created_by: c.userId });
+  if (error) return fail(undefined, "Shranjevanje ni uspelo.");
+  return done();
+}
+
+export async function confirmTripAction(id: string): Promise<KvitResult> {
+  const c = await ctx();
+  if (c.error !== undefined) return { error: c.error };
+  const { error } = await c.supabase.rpc("kvit_confirm_trip", { p_id: id });
+  if (error) return fail(error.message, "Potrditev ni uspela.");
+  return done();
+}
+
+// Druga stran zavrne potni strošek.
+export async function rejectTripAction(id: string): Promise<KvitResult> {
+  const c = await ctx();
+  if (c.error !== undefined) return { error: c.error };
+  const me = await myFirstName(c);
+  const { data: t } = await c.supabase.from("kvit_trips").select("*").eq("id", id).maybeSingle();
+  if (!t || t.status !== "pending") return { error: "Potni strošek ne čaka več na potrditev." };
+  if (t.created_by === c.userId || (me !== t.driver_name && me !== t.to_name)) {
+    return { error: "Zavrne ga lahko samo druga stran." };
+  }
+  const { error } = await c.supabase
+    .from("kvit_trips")
+    .update({ status: "rejected", resolved_by: c.userId, resolved_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("status", "pending");
+  if (error) return fail(undefined, "Zavrnitev ni uspela.");
+  return done();
+}
+
+// Kdor je vnesel, ga lahko izbriše, dokler čaka (Prekliči).
+export async function deleteTripAction(id: string): Promise<KvitResult> {
+  const c = await ctx();
+  if (c.error !== undefined) return { error: c.error };
+  const { error } = await c.supabase
+    .from("kvit_trips")
+    .delete()
+    .eq("id", id)
+    .eq("status", "pending")
+    .eq("created_by", c.userId);
   if (error) return fail(undefined, "Brisanje ni uspelo.");
   return done();
 }

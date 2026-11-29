@@ -11,3 +11,6 @@ export const formatEur = (n: number) => EUR.format(n);
 
 // 23.5 → "23,50" (za vnosno polje)
 export const amountInput = (n: number) => n.toFixed(2).replace(".", ",");
+
+// 120 → „120“, 12.5 → „12,5“
+export const kmText = (km: number) => (Number.isInteger(km) ? String(km) : String(km).replace(".", ","));

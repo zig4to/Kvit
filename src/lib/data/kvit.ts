@@ -13,10 +13,12 @@ import type {
   KvitMembership,
   KvitMonth,
   KvitSharedExpense,
+  KvitTrip,
 } from "@/lib/types/database.types";
 import { computeLedger, type LedgerRow } from "@/lib/kvit/balance";
 import { pairDebts, recordDebts, type Debt } from "@/lib/kvit/cars";
 import { getHouseholdCosts } from "@/lib/data/household-costs";
+import { kmText } from "@/lib/kvit/text";
 
 type Supa = SupabaseClient<Database>;
 
@@ -42,7 +44,7 @@ export async function getMembership(
 // numeric pride iz PostgREST kot niz — pretvori v število.
 function num<T extends object>(row: T): T {
   const r = { ...row } as Record<string, unknown>;
-  for (const k of ["amount", "fixed_amount", "monthly_amount", "price", "settle_amount", "share"]) {
+  for (const k of ["amount", "fixed_amount", "monthly_amount", "price", "settle_amount", "share", "km", "fuel_price"]) {
     if (k in r && r[k] !== null) r[k] = Number(r[k]);
   }
   return r as T;
@@ -202,6 +204,7 @@ export type CarReason = {
   share: number; // delež enega lastnika (avto) oziroma koliko dolguje owedBy (strošek)
   owedBy?: string; // samo strošek
   expense?: KvitSharedExpense; // samo strošek — za urejanje
+  trip?: KvitTrip; // samo potni strošek
   debts: Debt[]; // kdo komu dolguje zaradi tega vnosa (za poravnavo po parih)
 };
 
@@ -210,12 +213,14 @@ export type CarBalance = {
   owed: Debt[]; // neto po parih, brez vnosov, ki čakajo na potrditev
   reasons: CarReason[]; // odprti vnosi, ki tvorijo `owed`
   pending: (KvitCarSettlement & { reasons: CarReason[] })[];
+  // Potni stroški, ki čakajo na potrditev druge strani (0020).
+  trips: (KvitTrip & { car: string; mine: boolean })[];
 };
 
 // Kdo komu dolguje za skupne avte in skupne stroške (Dodaj strošek). Vnosi iz
 // poravnav, ki čakajo na potrditev, niso več v `owed` — prikažejo se pri `pending`.
-export async function getCarBalance(supabase: Supa, myName: string): Promise<CarBalance> {
-  const [{ data: cars }, { data: records }, { data: pending }, { data: expenses }] = await Promise.all([
+export async function getCarBalance(supabase: Supa, myName: string, myUserId?: string): Promise<CarBalance> {
+  const [{ data: cars }, { data: records }, { data: pending }, { data: expenses }, { data: tripRows }] = await Promise.all([
     supabase.from("kvit_cars").select("id, name, owners"),
     supabase
       .from("kvit_car_records")
@@ -225,7 +230,17 @@ export async function getCarBalance(supabase: Supa, myName: string): Promise<Car
       .order("day"),
     supabase.from("kvit_car_settlements").select("*").eq("status", "pending").order("created_at"),
     supabase.from("kvit_shared_expenses").select("*").eq("settled", false).order("day").order("created_at"),
+    supabase
+      .from("kvit_trips")
+      .select("*")
+      .eq("settled", false)
+      .in("status", ["pending", "confirmed"])
+      .order("day")
+      .order("created_at"),
   ]);
+  const carName = new Map((cars ?? []).map((c) => [c.id, c.name]));
+  const allTrips = (tripRows ?? []).map((t) => ({ ...num(t), car: carName.get(t.car_id) ?? "Avto" }));
+  const openTrips = allTrips.filter((t) => t.status === "confirmed" && !t.from_debt);
   const shared = new Map((cars ?? []).filter((c) => c.owners.length > 1).map((c) => [c.id, c]));
   const open = (records ?? [])
     .filter((r) => shared.has(r.car_id) && Number(r.price) > 0 && r.paid_by.trim())
@@ -255,11 +270,23 @@ export async function getCarBalance(supabase: Supa, myName: string): Promise<Car
     expense: e,
     debts: [{ from: e.owed_by, to: e.paid_by, amount: e.share }],
   });
+  const tripReason = (t: (typeof openTrips)[number]): CarReason => ({
+    id: t.id,
+    text: `Potni strošek · ${kmText(t.km)} km`,
+    car: t.car,
+    paidBy: t.to_name,
+    price: t.amount,
+    share: t.amount,
+    owedBy: t.driver_name,
+    trip: t,
+    debts: [{ from: t.driver_name, to: t.to_name, amount: t.amount }],
+  });
   const pendingRows = (pending ?? []).map((p) => ({ ...p, amount: Number(p.amount) }));
   const inPending = new Set(pendingRows.flatMap((p) => p.record_ids));
   const reasonsOf = (ids: (id: string) => boolean) => [
     ...open.filter((r) => ids(r.id)).map(toReason),
     ...openExp.filter((e) => ids(e.id)).map(expReason),
+    ...openTrips.filter((t) => ids(t.id)).map(tripReason),
   ];
   const reasons = reasonsOf((id) => !inPending.has(id));
   return {
@@ -267,5 +294,9 @@ export async function getCarBalance(supabase: Supa, myName: string): Promise<Car
     owed: pairDebts(reasons.flatMap((r) => r.debts)),
     reasons,
     pending: pendingRows.map((p) => ({ ...p, reasons: reasonsOf((id) => p.record_ids.includes(id)) })),
+    trips: allTrips
+      .filter((t) => t.status === "pending" && (t.driver_name === myName || t.to_name === myName))
+      .map((t) => ({ ...t, mine: !!myUserId && t.created_by === myUserId })),
   };
 }
+
