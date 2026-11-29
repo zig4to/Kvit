@@ -87,3 +87,9 @@ export function dative(name: string) {
   if (/[cčjšžz]$/i.test(name)) return name + "u";
   return name + "u";
 }
+
+// Potni strošek (0020): km × poraba (l/100 km) / 100 × cena goriva (€/l).
+export function tripCost(km: number, consumption: number, price: number) {
+  if (!(km > 0) || !(consumption > 0) || !(price > 0)) return 0;
+  return round2((km * consumption * price) / 100);
+}

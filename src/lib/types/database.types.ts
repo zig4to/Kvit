@@ -91,6 +91,9 @@ export type KvitCar = {
   photo_zoom: number; // povečava slike v glavi (1 = cela slika)
   photo_offset: number; // navpični zamik slike v % (negativno = višje)
   owners: string[]; // lastniki — stroški se delijo na enake dele (en lastnik = plača sam)
+  driver: string | null; // 0020: kdo avto uporablja in plačuje gorivo (ime)
+  fuel: FuelType | null;
+  consumption: number | null; // povprečna poraba l/100 km
   position: number;
   created_at: string;
 };
@@ -163,6 +166,33 @@ export type KvitSharedExpense = {
   created_at: string;
 };
 
+export type FuelType = "bencin" | "dizel";
+
+// Potni strošek (0020): driver_name je vozil avto uporabnika to_name in mu
+// dolguje amount. Druga stran (ne created_by) potrdi; from_debt → ob potrditvi
+// potrjeno odplačilo sinovega Skupnega dolga (settled takoj).
+export type KvitTrip = {
+  id: string;
+  household_id: string;
+  car_id: string;
+  driver_name: string;
+  to_name: string;
+  km: number;
+  consumption: number;
+  fuel_price: number;
+  amount: number;
+  day: string;
+  note: string;
+  from_debt: boolean;
+  status: "pending" | "confirmed" | "rejected";
+  settled: boolean;
+  debt_payment_id: string | null;
+  created_by: string | null;
+  created_at: string;
+  resolved_by: string | null;
+  resolved_at: string | null;
+};
+
 // Mesečni strošek gospodinjstva po kategoriji (0016).
 export type CostCategory = "telekom" | "elektrika" | "ogrevanje" | "hrana" | "komunala";
 export type KvitHouseholdCost = {
@@ -210,6 +240,10 @@ export type Database = {
       kvit_household_costs: Table<KvitHouseholdCost, "category" | "month" | "amount">;
       kvit_heating_periods: Table<KvitHeatingPeriod, "started_on" | "amount">;
       kvit_shared_expenses: Table<KvitSharedExpense, "label" | "amount" | "paid_by" | "owed_by" | "share">;
+      kvit_trips: Table<
+        KvitTrip,
+        "car_id" | "driver_name" | "to_name" | "km" | "consumption" | "fuel_price" | "amount"
+      >;
     };
     Views: Record<string, never>;
     Functions: {
@@ -226,6 +260,7 @@ export type Database = {
       kvit_reject_month: { Args: { p_month_id: string }; Returns: undefined };
       kvit_confirm_debt_payment: { Args: { p_id: string }; Returns: undefined };
       kvit_reject_debt_payment: { Args: { p_id: string }; Returns: undefined };
+      kvit_confirm_trip: { Args: { p_id: string }; Returns: undefined };
       // 0019: vsota zapravljenega v Cekarju po mesecih (month = 1. dan)
       kvit_cekar_food: { Args: { p_from: string }; Returns: { month: string; amount: number }[] };
     };

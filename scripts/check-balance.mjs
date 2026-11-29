@@ -97,4 +97,8 @@ assert.deepEqual(pairDebts([{ from: "Žiga", to: "Nejc", amount: 10 }, { from: "
 assert.equal(dative("Žiga"), "Žigi");
 assert.equal(dative("Nejc"), "Nejcu");
 assert.equal(dative("Mama"), "Mami");
+const { tripCost } = await import("../src/lib/kvit/cars.ts");
+assert.equal(tripCost(120, 6, 1.738), 12.51);
+assert.equal(tripCost(50, 7, 1.413), 4.95);
+assert.equal(tripCost(0, 6, 1.7), 0);
 console.log("check-cars: vse OK");
