@@ -8,6 +8,7 @@ import CarBalance from "@/components/kvit/CarBalance";
 import Reveal from "@/components/kvit/Reveal";
 import { monthKey, monthLabel } from "@/lib/kvit/balance";
 import { formatEur } from "@/lib/kvit/text";
+import { getFuelPrices } from "@/lib/data/fuel";
 import { IconBasket, IconCheck, IconChevronRight, IconHandCoins, IconInfo } from "@/components/ui/icons";
 
 // Domača stran: vsak član vidi svoje kartice (podatki prijavljenega člana).
@@ -21,11 +22,30 @@ export default async function HomePage() {
   if (!user) return null;
 
   const current = monthKey();
-  const [ledgers, debts, membership] = await Promise.all([
+  const [ledgers, debts, membership, { data: members }, { data: cars }, fuelPrices] = await Promise.all([
     getLedgers(supabase, current),
     getDebts(supabase),
     getMembership(supabase, user.id),
+    supabase.from("kvit_members").select("display_name, role").order("joined_at"),
+    supabase.from("kvit_cars").select("id, name, driver, fuel, consumption").order("position").order("created_at"),
+    getFuelPrices(supabase),
   ]);
+
+  // Aktualno: imena vseh članov (sinova najprej, mama na koncu) za obrazca
+  // stroška in potnega stroška; vloge za „Odbij od dolga“.
+  const names = [
+    ...new Set(
+      [...(members ?? [])]
+        .sort((a, b) => Number(a.role === "mama") - Number(b.role === "mama"))
+        .map((m) => firstName(m.display_name))
+        .filter(Boolean)
+    ),
+  ];
+  const roles = Object.fromEntries((members ?? []).map((m) => [firstName(m.display_name), m.role]));
+  const trip = { cars: cars ?? [], fuelPrices, roles };
+  const aktualno = async (myName: string) => (
+    <CarBalance balance={await getCarBalance(supabase, myName, user.id)} collapsible names={names} trip={trip} />
+  );
 
   // Mama: nadzorna plošča (ledgers so samo sinovi).
   const isMama = membership?.member.role === "mama";
@@ -33,6 +53,7 @@ export default async function HomePage() {
     const name = (l: (typeof ledgers)[number]) => l.member.display_name || "Brez imena";
     return (
       <MamaDashboard
+        aktualno={await aktualno(firstName(membership.member.display_name))}
         requests={ledgers.flatMap((l) =>
           [...l.months.values()]
             .filter((m) => m.settle_requested_at && !m.settled)
@@ -71,21 +92,9 @@ export default async function HomePage() {
   const mine = ledgers.find((l) => l.member.user_id === user.id);
   if (!mine) return null; // layout pokaže Onboarding
 
-  // Aktualno: neporavnani skupni stroški (avti + Dodaj strošek) in poravnave,
-  // ki čakajo na potrditev. Imena vseh članov (tudi mame) za obrazec stroška.
-  const [carBalance, { data: members }] = await Promise.all([
-    getCarBalance(supabase, firstName(mine.member.display_name)),
-    supabase.from("kvit_members").select("display_name, role").order("joined_at"),
-  ]);
-  // Sinova najprej, mama na koncu.
-  const names = [
-    ...new Set(
-      [...(members ?? [])]
-        .sort((a, b) => Number(a.role === "mama") - Number(b.role === "mama"))
-        .map((m) => firstName(m.display_name))
-        .filter(Boolean)
-    ),
-  ];
+  // Aktualno: neporavnani skupni stroški (avti, Dodaj strošek, potni stroški)
+  // in poravnave / potni stroški, ki čakajo na potrditev.
+  const carBalance = await aktualno(firstName(mine.member.display_name));
   // Lajf
   const row = mine.rows.find((r) => r.key === current) ?? mine.rows[mine.rows.length - 1];
   const balance = row?.balance ?? 0;
@@ -112,7 +121,7 @@ export default async function HomePage() {
     <div className="space-y-3">
       <Card href="/avti" whole={false} accent icon={<IconInfo className="h-5 w-5" />} title="Aktualno" subtitle="Skupni stroški">
         <div className="mt-3">
-          <CarBalance balance={carBalance} collapsible names={names} />
+          {carBalance}
         </div>
       </Card>
 

@@ -83,6 +83,7 @@ v številke.
 | `0017_household_costs_komunala` | kategorija `komunala` (zavihek Komunala na `/lajf`) |
 | `0018_heating_periods` | `kvit_heating_periods` (`started_on` = natankano, `ended_on` = zmanjkalo, null = še traja, `amount`, `liters`, `note`) — zavihek Ogrevanje (`HeatingPeriods`) namesto mesečnih zneskov; datuma sta informativna; v seštevku meseca na zavihku Lajf šteje znesek polnitve ÷ 12 za vsak mesec, ko se kuri (novejša polnitev prednost; `heatingForMonth` v `src/lib/kvit/heating.ts`, brez importov) in gre v vsoto ÷ 3. Kategorija `ogrevanje` v `kvit_household_costs` se ne uporablja več |
 | `0019_cekar_food` | RPC `kvit_cekar_food(p_from)` (security definer): Σ `cekar_list_stores.spent` po mesecih (ljubljanski čas) za Cekar gospodinjstva, ki imajo skupnega člana s Kvit gospodinjstvom. `getFood` v `lajf/page.tsx`: tekoči mesec Hrane = živo iz Cekarja (samo branje), pretekel mesec brez zapisa se ob prvem ogledu zapiše v `kvit_household_costs` (`hrana`) kot končni znesek (ročno popravljiv) |
+| `0020_trips` | `kvit_cars.driver` (uporabnik avta = plačuje gorivo: Passat Žiga, Berlingo Nejc, Megane Mama), `fuel` `bencin`/`dizel`, `consumption` l/100 km; `kvit_trips` (potni strošek: `driver_name` je vozil avto uporabnika `to_name`, `km`, `consumption`, `fuel_price`, `amount`, `from_debt`, `status` `pending`/`confirmed`/`rejected`, `settled`, `debt_payment_id`), RLS `for all`, realtime; RPC `kvit_confirm_trip` (samo druga stran, ne `created_by`; pri `from_debt` zapiše potrjeno odplačilo v najstarejši sinov dolg z ostankom — sprožilec `kvit_debt_payments_status` spusti skozi ob `kvit.trip = '1'`) |
 
 **RLS:** `kvit_my_household()` (security definer). Vsi člani berejo vse v
 gospodinjstvu. Meseci, vnosi in dolgovi: **piše samo lastnik**
@@ -99,7 +100,7 @@ neposredno — potrjuje prek security definer RPC.
 
 **Realtime:** `kvit_entries`, `kvit_months`, `kvit_debts`,
 `kvit_debt_payments`, `kvit_cars`, `kvit_car_records`, `kvit_car_deadlines`,
-`kvit_car_specs`, `kvit_car_settlements`, `kvit_shared_expenses`. Komponente ob spremembi pokličejo
+`kvit_car_specs`, `kvit_car_settlements`, `kvit_shared_expenses`, `kvit_trips`. Komponente ob spremembi pokličejo
 `router.refresh()` (z zamikom 300 ms).
 
 ## Izračun
@@ -173,7 +174,17 @@ Sin vidi svoje kartice (`Card`; cela kartica je povezava, razen
    (lahko več), Koliko dolguje: Pol/Enako (znesek / (dolžniki + 1 + še oseb
    izven Kvita), števec − N + pod gumbi, v razlogih „+N izven Kvita“), Cel
    znesek (/ dolžniki), Znesek (vsak). Klik na strošek v razlogih ga uredi
-   ali izbriše (urejanje: en dolžnik).
+   ali izbriše (urejanje: en dolžnik). Desno od njega (50/50, samo z
+   `trip` prop) **Potni strošek** → `TripDialog`: avto (uporabnik =
+   `kvit_cars.driver`), kdo je vozil, km, poraba (iz avta), cena goriva
+   (`getFuelPrices`, `src/lib/data/fuel.ts`: mediana NMB-95/dizel z
+   goriva.si okoli Ljubljane, 1 h predpomnjeno, sicer zadnja uporabljena cena),
+   `tripCost` (`cars.ts`). Vnese voznik ali uporabnik, druga stran potrdi
+   (zelena prošnja Potrdi/Zavrni, rumena „čaka na potrditev“ Uredi/Prekliči —
+   `balance.trips`, `mine` = `created_by`). Potrjen gre med razloge
+   (`CarReason.trip`) in se poravna s Poravnaj. Ko mama dolguje sinu, je
+   izbira **Odbij od dolga** — ob potrditvi postane potrjeno odplačilo
+   sinovega Skupnega dolga in ne pride pod Aktualno.
 2. **Lajf** — stanje tekočega meseca (Za doplačilo / Dobropis / Kvit,
    razčlenitev) → `/lajf`.
 3. **Skupni dolg** — preostanek, odplačano, vrstica napredka, zadnje
@@ -182,7 +193,8 @@ Sin vidi svoje kartice (`Card`; cela kartica je povezava, razen
    skriti). Enako na `/dolg` (`DebtView`: cela kartica dolga je `Reveal`,
    gumba svinčnik in Odplačilo kličeta `stopPropagation`; „Skupaj še“).
 
-Mama vidi `MamaDashboard`: **Aktualno** (prošnje „Nejc pravi, da ti je plačal
+Mama vidi `MamaDashboard`: **Aktualno** (`CarBalance` iz maminega pogleda,
+z obema gumboma), **Za potrditev** (prošnje „Nejc pravi, da ti je plačal
 270 € za stroške novembra“ in „Žiga pravi, da ti je odplačal 200 € od dolga
 …“ (`debtRequests`, `0014`) → Potrdi / Zavrni), **Ta mesec** (stanje obeh
 sinov: Plačano / Čaka na tvojo potrditev / Še ni plačal · X €), **Skupni dolg**
@@ -255,7 +267,8 @@ Glava avta: slika (`0005`, kamera → `uploadCarPhoto` 1400 px →
 `setCarPhotoAction`) ali logotip znamke (`CarLogo`, SVG, po imenu: Passat →
 VW, Berlingo → Citroën, Megane → Renault). `CarPhoto` 128×80,
 `object-contain object-bottom`, `transform: translateY(offset%) scale(zoom)`
-z izhodiščem `50% 35%`; drsnika „Povečava slike“ in „Položaj slike“ v „Uredi
+z izhodiščem `50% 35%`; v „Uredi avto“ še Uporablja / Gorivo / Poraba
+(`0020`, za potni strošek); drsnika „Povečava slike“ in „Položaj slike“ v „Uredi
 avto“. Trenutno: Passat zoom 1,35; Megane zoom 1,15, offset −10.
 
 ### Ostalo

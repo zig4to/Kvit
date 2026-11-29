@@ -35,11 +35,14 @@ const CARD = "rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-80
 // Nadzorna plošča za mamo: poravnave mesecev in odplačila dolga za potrditev
 // (Aktualno), ta mesec obeh sinov in skupni dolg obeh sinov.
 export default function MamaDashboard({
+  aktualno,
   requests,
   debtRequests,
   months,
   debts,
 }: {
+  /** Kartica Aktualno (CarBalance) — skupni in potni stroški iz maminega pogleda. */
+  aktualno: React.ReactNode;
   requests: MamaRequest[];
   debtRequests: MamaDebtRequest[];
   months: MamaSonMonth[];
@@ -77,7 +80,14 @@ export default function MamaDashboard({
   return (
     <div className="space-y-3">
       <section className="rounded-xl border border-rose-600 bg-white p-4 dark:border-rose-400 dark:bg-gray-900">
-        <Header icon={<IconInfo className="h-5 w-5" />} title="Aktualno" subtitle="Plačila za potrditev" />
+        <Link href="/avti" className="-m-2 block rounded-lg p-2 hover:bg-gray-50 dark:hover:bg-gray-800/60">
+          <Header icon={<IconInfo className="h-5 w-5" />} title="Aktualno" subtitle="Skupni stroški" />
+        </Link>
+        <div className="mt-3">{aktualno}</div>
+      </section>
+
+      <section className={CARD}>
+        <Header icon={<IconCheck className="h-5 w-5" />} title="Za potrditev" subtitle="Plačila sinov" />
         <div className="mt-3 space-y-2">
           {requests.length === 0 && debtRequests.length === 0 ? (
             <p className="flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">

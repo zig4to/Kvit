@@ -21,7 +21,7 @@ export default async function CarsPage({
   ]);
   const me = (members ?? []).find((m) => m.user_id === user.id);
   if (!me) return null; // layout pokaže Onboarding
-  const balance = await getCarBalance(supabase, firstName(me.display_name));
+  const balance = await getCarBalance(supabase, firstName(me.display_name), user.id);
 
   // „Plačal“: prvo ime člana (Žiga Tomše → Žiga) — enako kot v starem Excelu.
   const memberNames = (members ?? []).map((m) => firstName(m.display_name)).filter(Boolean);

@@ -5,18 +5,23 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import Button from "@/components/ui/Button";
-import { IconCheck, IconChevronDown, IconPlus } from "@/components/ui/icons";
+import { IconCar, IconCheck, IconChevronDown, IconPlus } from "@/components/ui/icons";
 import ExpenseDialog from "@/components/kvit/ExpenseDialog";
+import TripDialog, { type TripCar } from "@/components/kvit/TripDialog";
 import {
   confirmCarSettlementAction,
+  confirmTripAction,
+  deleteTripAction,
   rejectCarSettlementAction,
+  rejectTripAction,
   settleCarsAction,
   type KvitResult,
 } from "@/actions/kvit";
 import { dative } from "@/lib/kvit/cars";
-import { formatEur } from "@/lib/kvit/text";
+import { formatEur, kmText } from "@/lib/kvit/text";
 import type { CarBalance as Balance, CarReason } from "@/lib/data/kvit";
-import type { KvitSharedExpense } from "@/lib/types/database.types";
+import type { FuelPrices } from "@/lib/data/fuel";
+import type { KvitSharedExpense, KvitTrip } from "@/lib/types/database.types";
 
 // Kdo komu dolguje za skupne avte — iz pogleda prijavljenega člana — s
 // poravnavo s potrditvijo: dolžnik klikne „Poravnaj“ → plačilo čaka, upnik ga
@@ -26,14 +31,19 @@ export default function CarBalance({
   balance,
   collapsible = false,
   names,
+  trip,
 }: {
   balance: Balance;
   collapsible?: boolean;
   /** Imena članov — z njimi se pokaže „Dodaj strošek“ in urejanje stroškov. */
   names?: string[];
+  /** Podatki za „Potni strošek“ (samo domača stran). */
+  trip?: { cars: TripCar[]; fuelPrices: FuelPrices; roles: Record<string, "sin" | "mama"> };
 }) {
   const router = useRouter();
-  const { myName, owed, reasons, pending } = balance;
+  const { myName, owed, reasons, pending, trips } = balance;
+  // Dialog potnega stroška: null = zaprt, "nov" = dodaj, sicer urejanje (čaka).
+  const [tripEdit, setTripEdit] = useState<KvitTrip | "nov" | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, startTransition] = useTransition();
@@ -54,6 +64,7 @@ export default function CarBalance({
       .on("postgres_changes", { event: "*", schema: "public", table: "kvit_car_settlements" }, refresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "kvit_car_records" }, refresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "kvit_shared_expenses" }, refresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "kvit_trips" }, refresh)
       .subscribe();
     return () => {
       clearTimeout(timer);
@@ -119,9 +130,28 @@ export default function CarBalance({
 
   const addButton = names && (
     <>
-      <Button variant="secondary" className="w-full" onClick={() => setExpense("nov")}>
-        <IconPlus /> Dodaj strošek
-      </Button>
+      <div className={trip ? "grid grid-cols-2 gap-2" : ""}>
+        <Button variant="secondary" className="w-full" onClick={() => setExpense("nov")}>
+          <IconPlus /> Dodaj strošek
+        </Button>
+        {trip && (
+          <Button variant="secondary" className="w-full" onClick={() => setTripEdit("nov")}>
+            <IconCar /> Potni strošek
+          </Button>
+        )}
+      </div>
+      {trip && (
+        <TripDialog
+          open={tripEdit !== null}
+          onClose={() => setTripEdit(null)}
+          trip={tripEdit === "nov" ? undefined : (tripEdit ?? undefined)}
+          myName={myName}
+          names={names}
+          roles={trip.roles}
+          cars={trip.cars}
+          fuelPrices={trip.fuelPrices}
+        />
+      )}
       <ExpenseDialog
         open={expense !== null}
         onClose={() => setExpense(null)}
@@ -132,9 +162,62 @@ export default function CarBalance({
     </>
   );
 
+  // Potni stroški, ki čakajo: druga stran potrdi / zavrne; kdor je vnesel, uredi ali prekliče.
+  const tripRequests = trips.map((t) => {
+    const other = t.driver_name === myName ? t.to_name : t.driver_name;
+    const what = (
+      <>
+        {t.car} · vozil{t.driver_name === myName ? " si ti" : ` ${t.driver_name}`} · {kmText(t.km)} km —{" "}
+        <span className="font-bold tabular-nums">{formatEur(t.amount)}</span>
+        {t.from_debt && " · odbije se od dolga"}
+      </>
+    );
+    const calc = (
+      <p className="mt-0.5 text-xs opacity-80">
+        {kmText(t.km)} km × {String(t.consumption).replace(".", ",")} l/100 km ×{" "}
+        {String(t.fuel_price).replace(".", ",")} €/l{t.note && ` · ${t.note}`}
+      </p>
+    );
+    return t.mine ? (
+      <div key={t.id} className="rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/40">
+        <p className="text-sm text-amber-900 dark:text-amber-200">
+          Potni strošek: {what} — čaka na potrditev ({other}).
+        </p>
+        <div className="text-amber-900 dark:text-amber-200">{calc}</div>
+        <div className="mt-2 flex justify-end gap-2">
+          {trip && names && (
+            <Button variant="secondary" disabled={busy} onClick={() => setTripEdit(t)}>
+              Uredi
+            </Button>
+          )}
+          <Button variant="secondary" disabled={busy} onClick={() => run(() => deleteTripAction(t.id))}>
+            Prekliči
+          </Button>
+        </div>
+      </div>
+    ) : (
+      <div key={t.id} className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-900 dark:bg-emerald-950/40">
+        <p className="text-sm text-emerald-900 dark:text-emerald-200">
+          <span className="font-semibold">{other}</span> prosi za potrditev potnega stroška: {what}.
+        </p>
+        <div className="text-emerald-900 dark:text-emerald-200">{calc}</div>
+        <div className="mt-2 flex justify-end gap-2">
+          <Button variant="secondary" disabled={busy} onClick={() => run(() => rejectTripAction(t.id))}>
+            Zavrni
+          </Button>
+          <Button disabled={busy} onClick={() => run(() => confirmTripAction(t.id))}>
+            <IconCheck /> Potrdi
+          </Button>
+        </div>
+      </div>
+    );
+  });
+
   if (owed.length === 0 && pending.length === 0) {
     return (
       <div className="space-y-3">
+        {tripRequests}
+        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
         <p className="flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
           <IconCheck className="h-4 w-4" /> Vse poravnano
         </p>
@@ -145,6 +228,7 @@ export default function CarBalance({
 
   return (
     <div className="space-y-3">
+      {tripRequests}
       {pending.map((p) =>
         p.to_name === myName ? (
           <div key={p.id} className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-900 dark:bg-emerald-950/40">
@@ -292,14 +376,25 @@ function ReasonList({
                   <span className={`${col} font-medium text-gray-800 dark:text-gray-200`}>{signed(mine(x))}</span>
                 </summary>
                 <div className="mb-1 ml-5 text-xs text-gray-500 dark:text-gray-400">
-                  <p>
-                    {x.car && `${x.car} · `}
-                    Cela cena {formatEur(x.price)} · plačal {me(x.paidBy)}
-                    {!!exp?.extra_people && ` · +${exp.extra_people} izven Kvita`}
-                  </p>
-                  <p>
-                    Delež: {x.owedBy ? `${me(x.owedBy)} ${formatEur(x.share)}` : `pol ${formatEur(x.share)}`}
-                  </p>
+                  {x.trip ? (
+                    <p>
+                      {x.car} · vozil {me(x.trip.driver_name)} · {kmText(x.trip.km)} km ×{" "}
+                      {String(x.trip.consumption).replace(".", ",")} l/100 km ×{" "}
+                      {String(x.trip.fuel_price).replace(".", ",")} €/l = {formatEur(x.price)}
+                      {x.trip.note && ` · ${x.trip.note}`}
+                    </p>
+                  ) : (
+                    <>
+                      <p>
+                        {x.car && `${x.car} · `}
+                        Cela cena {formatEur(x.price)} · plačal {me(x.paidBy)}
+                        {!!exp?.extra_people && ` · +${exp.extra_people} izven Kvita`}
+                      </p>
+                      <p>
+                        Delež: {x.owedBy ? `${me(x.owedBy)} ${formatEur(x.share)}` : `pol ${formatEur(x.share)}`}
+                      </p>
+                    </>
+                  )}
                   {exp && onEdit && (
                     <button
                       type="button"

@@ -41,6 +41,7 @@ import type { CarBalance as Balance, CarDetail } from "@/lib/data/kvit";
 import CarBalance from "@/components/kvit/CarBalance";
 import type {
   CarRecordKind,
+  FuelType,
   KvitCarDeadline,
   KvitCarRecord,
   KvitCarSpec,
@@ -712,14 +713,30 @@ function CarForm({ car, people, onClose }: { car: CarDetail | null; people: stri
   const [owners, setOwners] = useState<string[]>(car?.owners ?? ["Žiga", "Nejc"]);
   const [zoom, setZoom] = useState(car?.photo_zoom ?? 1);
   const [offset, setOffset] = useState(car?.photo_offset ?? 0);
-  const { error, pending, run } = useSubmit(onClose);
+  // Potni stroški (0020): kdo avto uporablja (plačuje gorivo), gorivo, poraba.
+  const [driver, setDriver] = useState<string | null>(car?.driver ?? null);
+  const [fuel, setFuel] = useState<FuelType | null>(car?.fuel ?? null);
+  const [consumption, setConsumption] = useState(car?.consumption ? String(car.consumption).replace(".", ",") : "");
+  const { error, setError, pending, run } = useSubmit(onClose);
   const options = [...new Set([...people, ...owners])];
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
+        const cons = consumption.trim() ? Number(consumption.replace(",", ".")) : null;
+        if (cons !== null && !(cons > 0 && cons < 50)) return setError("Poraba mora biti med 0 in 50 l/100 km.");
         run(async () => {
-          const res = await saveCarAction({ id: car?.id, name, plate, owners, photoZoom: zoom, photoOffset: offset });
+          const res = await saveCarAction({
+            id: car?.id,
+            name,
+            plate,
+            owners,
+            photoZoom: zoom,
+            photoOffset: offset,
+            driver,
+            fuel,
+            consumption: cons,
+          });
           if (!res.error && res.id) router.push(`/avti?avto=${res.id}`);
           return res;
         });
@@ -746,6 +763,39 @@ function CarForm({ car, people, onClose }: { car: CarDetail | null; people: stri
               ? `${owners[0]} plača stroške sam.`
               : "Izberi vsaj enega lastnika."}
         </p>
+      </div>
+      <div>
+        <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">Uporablja</p>
+        <Chips
+          options={options}
+          selected={driver ? [driver] : []}
+          onToggle={(n) => setDriver((d) => (d === n ? null : n))}
+        />
+        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          Plačuje gorivo — kdor si avto sposodi, mu plača potni strošek.
+        </p>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">Gorivo</p>
+          <Chips
+            options={["Bencin", "Dizel"]}
+            selected={fuel ? [fuel === "bencin" ? "Bencin" : "Dizel"] : []}
+            onToggle={(n) => {
+              const f: FuelType = n === "Bencin" ? "bencin" : "dizel";
+              setFuel((x) => (x === f ? null : f));
+            }}
+          />
+        </div>
+        <Field label="Poraba (l/100 km)" htmlFor="car-consumption">
+          <Input
+            id="car-consumption"
+            inputMode="decimal"
+            placeholder="npr. 6,0"
+            value={consumption}
+            onChange={(e) => setConsumption(e.target.value)}
+          />
+        </Field>
       </div>
       {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
       {car?.photo_url && (
