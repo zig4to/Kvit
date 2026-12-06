@@ -163,6 +163,12 @@ function TripForm({
         : owner === myName
           ? `${driver} ti dolguje ${formatEur(cost)}`
           : `${driver} dolguje ${dative(owner)} ${formatEur(cost)}`;
+  // Porabljeno gorivo = km × poraba / 100.
+  const liters = kmN && consN ? Math.round(kmN * consN) / 100 : null;
+  const fuelLine =
+    liters === null
+      ? null
+      : `${driver === myName ? "Porabil si" : `${driver} je porabil${roles[driver] === "mama" ? "a" : ""}`} ${litersText(liters)} goriva`;
 
   return (
     <form
@@ -245,6 +251,9 @@ function TripForm({
             {dec(kmN, 1)} km × {dec(consN, 1)} l/100 km × {dec(priceN, 3)} €/l
           </p>
         )}
+        {fuelLine && cost !== null && (
+          <p className="mt-1 text-sm tabular-nums text-gray-700 dark:text-gray-300">{fuelLine}</p>
+        )}
         {line && (
           <p
             className={`mt-1 text-sm font-semibold ${
@@ -299,6 +308,16 @@ function TripForm({
       />
     </form>
   );
+}
+
+// „20 litrov“, „1 liter“, „2 litra“, „3 litre“, „7,2 litra“ (decimalno → rodilnik ednine).
+function litersText(l: number) {
+  const r = Math.round(l * 10) / 10;
+  const text = dec(r, 1);
+  if (!Number.isInteger(r)) return `${text} litra`;
+  const n = r % 100;
+  const word = n === 1 ? "liter" : n === 2 ? "litra" : n === 3 || n === 4 ? "litre" : "litrov";
+  return `${text} ${word}`;
 }
 
 // Seznam znanih relacij + „Dodaj relacijo“ (od kod, kam, km). Ni gnezden
