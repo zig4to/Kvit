@@ -88,6 +88,8 @@ v številke.
 | `0022_debt_log` | `kvit_debt_log` — dnevnik sprememb Skupnega dolga (`action` `dolg_dodan`/`dolg_urejen`/`dolg_izbrisan`/`odplacilo_dodano`/`odplacilo_urejeno`/`odplacilo_izbrisano`/`odplacilo_potrjeno`/`odplacilo_zavrnjeno`, `actor`, `old`/`new` jsonb, `at` = `clock_timestamp()`); pišeta ga samo sprožilca na `kvit_debts` in `kvit_debt_payments` (security definer), RLS samo branje; obstoječi dolgovi in odplačila vpisani kot „dodano“. Prikaz: `/zgodovina?zavihek=dolg` → „Spremembe“ (`ChangeLog`) |
 | `0023_aktualno_log` | `kvit_aktualno_log` — dnevnik sprememb Aktualno (`source` `strosek`/`avto`/`pot`/`placilo`, `action` `dodano`/`urejeno`/`izbrisano`/`potrjeno`/`zavrnjeno`/`poravnano`/`odprto`, `people` = vpleteni imena, `old`/`new` = cela vrstica jsonb (+ `car`), `actor`); en sprožilec `kvit_aktualno_log_row` na `kvit_shared_expenses`, `kvit_car_records` (samo s ceno in ≥ 2 vpletenima), `kvit_trips`, `kvit_car_settlements`; RLS samo branje; obstoječi vnosi kot „dodano“. Prikaz: `/aktualno?pogled=spremembe` (`AktualnoLog`, filter `people @> {jaz[, oseba]}`) |
 | `0024_routes` | `kvit_routes` (`from_place`, `to_place`, `km > 0`) — znane relacije za potni strošek (`TripDialog` → `Routes`, `saveRouteAction` / `deleteRouteAction`); RLS `for all` prek gospodinjstva; začetne Dom – Ljubljana 60, Dom – Škofja Loka 16, Dom – Selca 40 |
+| `0025_other_costs` | `kvit_other_costs` (`label`, `amount > 0`, `month` = 1. dan, `months` 1 = enkratno / 12 = ÷ 12 od `month` naprej, `note`) — nepogosti stroški (npr. dimnikar); majhen „+“ desno od zavihka Ogrevanje na `/lajf` (`OtherCostDialog`); v obračunu vrstica **Ostalo** pod RTV, zložljiva, klik na postavko jo uredi/izbriše; `otherForMonth` v `src/lib/kvit/other.ts` (brez importov, zadnji mesec dobi ostanek); šteje v vsoto ÷ 3; RLS `for all`, realtime |
+| `0026_cost_receipts` | bucket `kvit-stroski` (slike + PDF); `kvit_cost_receipts` (`category` telekom/elektrika/hrana/komunala, `month`, `path`; več na mesec) — gumb s kamero v vsaki vrstici meseca na zavihkih kategorij (`CostMonths`, sličice pod mesecem, klik = ogled/brisanje); `receipt_path` na `kvit_other_costs` in `kvit_heating_periods` (polje Račun v obrazcu). Komponente v `src/components/kvit/Receipt.tsx`: `SourceButtons` (Kamera / Galerija / Datoteke — tudi v `EntryDialog`, tam brez PDF), `ReceiptButton`, `ReceiptThumb`, `ReceiptViewer`, `useReceiptUpload` (naloži takoj, ob preklicu pobriše); `uploadCostReceipt` v `car-photo.ts` dobi gospodinjstvo prek RPC `kvit_my_household`; akcije `addCostReceiptAction` / `deleteCostReceiptAction`, shranjevanje/brisanje Ostalo in polnitve pobriše star račun |
 
 **RLS:** `kvit_my_household()` (security definer). Vsi člani berejo vse v
 gospodinjstvu. Meseci, vnosi in dolgovi: **piše samo lastnik**
@@ -101,6 +103,8 @@ neposredno — potrjuje prek security definer RPC.
   nalaga, briše.
 - `kvit-racuni`: `<household_id>/<user_id>/<uuid>.jpg` — gospodinjstvo bere,
   nalaga/briše samo lastnik mape (`foldername[2] = auth.uid()`).
+- `kvit-stroski` (`0026`): `<household_id>/<uuid>.jpg|pdf` — računi stroškov
+  gospodinjstva, celo gospodinjstvo bere, nalaga, briše; sprejme tudi PDF.
 
 **Realtime:** `kvit_entries`, `kvit_months`, `kvit_debts`,
 `kvit_debt_payments`, `kvit_cars`, `kvit_car_records`, `kvit_car_deadlines`,
@@ -119,13 +123,16 @@ za doplačilo = prenos + delež stroškov gospodinjstva (÷ 3) + Σ posojila −
 **Mesečni znesek = delež stroškov gospodinjstva** (od 2026-11-19, namesto
 fiksnih 350 €): `getHouseholdCosts` (`src/lib/data/household-costs.ts`) za vsak
 mesec sešteje Telekom, Elektrika, Komunala (`kvit_household_costs`), Hrana
-(Cekar, `getFood`), Ogrevanje (polnitev ÷ 12) in RTV 14,02 € ter deli s 3;
+(Cekar, `getFood`), Ogrevanje (polnitev ÷ 12), RTV 14,02 € in Ostalo
+(`kvit_other_costs`, `otherForMonth`) ter deli s 3;
 `getLedgers` ga poda v `computeLedger(…, fixedFor)`, kjer ima prednost pred
 `fixed_amount` / `monthly_amount` (stolpca ostaneta v bazi, a na obračun ne
 vplivata; nastavitev privzetega zneska in svinčnik pri mesecu sta odstranjena).
 Tekoči mesec se spreminja sproti (hrana iz Cekarja).
 
-`computeLedger` gre od prvega zapisanega meseca do tekočega (ljubljanski čas,
+`computeLedger` gre od prvega zapisanega meseca **celega gospodinjstva**
+(`startKey`, ki ga poda `getLedgers`; prej od prvega lastnega meseca — Nejc,
+ki ni nič vnesel, je tako izgubil november) do tekočega (ljubljanski čas,
 `monthKey`). Manjkajoči meseci so **virtualni** (tudi zanje velja delež
 stroškov gospodinjstva), zato prenos nikoli ne preskoči meseca. Ob vsakem
 pisanju akcija `ensureMonth` (`src/actions/kvit.ts`) mesec zapiše in zapolni
@@ -227,7 +234,8 @@ poravna takoj. Prikazano na domači strani in na vrhu `/avti`.
 ### `/lajf` — mesečni obračun (`MonthView`)
 
 `?oseba=<user_id>&mesec=YYYY-MM`, privzeto jaz in tekoči mesec (mama privzeto
-prvega sina, samo branje). Zamenjava osebe, ‹ › med meseci, kartica „Za
+prvega sina, samo branje). Zamenjava osebe (zavihki sinov, „(jaz)“ prvi; tudi
+sin vidi bratov mesec, samo branje), ‹ › med meseci, kartica „Za
 doplačilo“ / „Dobropis“ / „Kvit“ z razčlenitvijo („Stroški gospodinjstva (÷ 3)“, ni ročno nastavljivo),
 opomba meseca, vnosi. Plavajoči gumb „Dodaj“ → `EntryDialog` (znesek, vrsta,
 opis s predlogi, dokazilo, dan, **slika računa**). Klik na vnos ga uredi ali

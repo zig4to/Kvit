@@ -3,8 +3,9 @@ import { getAuthUser } from "@/lib/supabase/auth";
 import { getLedgers, labelSuggestions } from "@/lib/data/kvit";
 import { addMonths, monthKey } from "@/lib/kvit/balance";
 import MonthView from "@/components/kvit/MonthView";
-import CostMonths from "@/components/kvit/CostMonths";
+import CostMonths, { type MonthReceipt } from "@/components/kvit/CostMonths";
 import HeatingPeriods from "@/components/kvit/HeatingPeriods";
+import { OtherCostButton } from "@/components/kvit/OtherCostDialog";
 import { getFood, getHeatingPeriods, getHouseholdCosts, RTV_LABEL } from "@/lib/data/household-costs";
 import type { CostCategory } from "@/lib/types/database.types";
 import Link from "next/link";
@@ -48,6 +49,10 @@ export default async function LajfPage({
             {label}
           </Link>
         ))}
+        {/* Nepogost strošek (npr. dimnikar) — v obračunu pod „Ostalo“. */}
+        <OtherCostButton
+          defaultMonth={params.mesec && /^\d{4}-\d{2}$/.test(params.mesec) ? params.mesec : monthKey()}
+        />
       </nav>
       {tab === "lajf" ? (
         <LajfTab params={params} />
@@ -63,7 +68,8 @@ export default async function LajfPage({
 // Ogrevanje: polnitve olja od natankanja do dneva, ko ga zmanjka (najnovejša prva).
 async function HeatingTab() {
   const supabase = await createClient();
-  return <HeatingPeriods periods={await getHeatingPeriods(supabase)} />;
+  const periods = await getHeatingPeriods(supabase);
+  return <HeatingPeriods periods={periods} receiptUrls={await signCostReceipts(supabase, periods)} />;
 }
 
 // Zadnjih 12 mesecev (tekoči prvi) z vnosnim poljem za znesek kategorije.
@@ -71,9 +77,22 @@ async function CostTab({ category }: { category: Exclude<CostCategory, "ogrevanj
   const supabase = await createClient();
   const current = monthKey();
   const months = Array.from({ length: 12 }, (_, i) => addMonths(current, -i));
+  // Računi meseca (0026), več na mesec.
+  const { data: receiptRows } = await supabase
+    .from("kvit_cost_receipts")
+    .select("id, month, path")
+    .eq("category", category)
+    .gte("month", `${months[months.length - 1]}-01`)
+    .order("created_at");
+  const urls = await signCostReceipts(supabase, receiptRows ?? []);
+  const receipts: Record<string, MonthReceipt[]> = {};
+  for (const r of receiptRows ?? []) {
+    const key = String(r.month).slice(0, 7);
+    (receipts[key] ??= []).push({ id: r.id, path: r.path, url: urls[r.id] ?? null });
+  }
   if (category === "hrana") {
     const values = await getFood(supabase, months[months.length - 1]);
-    return <CostMonths category={category} months={months} values={values} liveKey={current} />;
+    return <CostMonths category={category} months={months} values={values} liveKey={current} receipts={receipts} />;
   }
   const { data } = await supabase
     .from("kvit_household_costs")
@@ -81,7 +100,25 @@ async function CostTab({ category }: { category: Exclude<CostCategory, "ogrevanj
     .eq("category", category);
   const values: Record<string, number> = {};
   for (const r of data ?? []) values[String(r.month).slice(0, 7)] = Number(r.amount);
-  return <CostMonths category={category} months={months} values={values} />;
+  return <CostMonths category={category} months={months} values={values} receipts={receipts} />;
+}
+
+// Začasne povezave (1 h) do računov v bucketu kvit-stroski: id → povezava.
+async function signCostReceipts(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  rows: { id: string; path: string | null }[] | { id: string; receipt_path: string | null }[]
+) {
+  const list = (rows as { id: string; path?: string | null; receipt_path?: string | null }[])
+    .map((r) => ({ id: r.id, path: r.path ?? r.receipt_path ?? null }))
+    .filter((r): r is { id: string; path: string } => !!r.path);
+  const urls: Record<string, string> = {};
+  if (list.length === 0) return urls;
+  const { data } = await supabase.storage.from("kvit-stroski").createSignedUrls(list.map((r) => r.path), 3600);
+  list.forEach((r, i) => {
+    const url = data?.[i]?.signedUrl;
+    if (url) urls[r.id] = url;
+  });
+  return urls;
 }
 
 async function LajfTab({ params }: { params: { oseba?: string; mesec?: string } }) {
@@ -133,6 +170,11 @@ async function LajfTab({ params }: { params: { oseba?: string; mesec?: string } 
   const chartFrom = allChartKeys.find((k) => k >= firstKey) ?? row.key;
   const household = await getHouseholdCosts(supabase, chartFrom, row.key);
   const costs = household.get(row.key)?.lines ?? [];
+  // Računi stroškov Ostalo tega meseca (bucket kvit-stroski).
+  const otherReceiptUrls = await signCostReceipts(
+    supabase,
+    costs.flatMap((c) => c.items ?? []).map((i) => ({ id: i.id, path: i.receiptPath }))
+  );
   // Graf: vsota in posamezne kategorije (brez RTV, ki je fiksen) po mesecih.
   // Meseci pred prvim mesecem obračuna so prazna mesta (empty), da ima graf vedno 6 stolpcev.
   const costHistory = allChartKeys.map((key) => {
@@ -176,6 +218,7 @@ async function LajfTab({ params }: { params: { oseba?: string; mesec?: string } 
       receiptUrls={receiptUrls}
       costs={costs}
       costHistory={costHistory}
+      otherReceiptUrls={otherReceiptUrls}
     />
   );
 }

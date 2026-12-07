@@ -1,8 +1,12 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { Input } from "@/components/ui/Input";
-import { saveHouseholdCostAction } from "@/actions/kvit";
+import { addCostReceiptAction, deleteCostReceiptAction, saveHouseholdCostAction } from "@/actions/kvit";
+import { ReceiptThumb, ReceiptViewer, SourceButtons } from "@/components/kvit/Receipt";
+import { IconCamera } from "@/components/ui/icons";
+import clsx from "@/lib/utils/clsx";
+import { removeCostReceipt, uploadCostReceipt } from "@/lib/kvit/car-photo";
 import { amountInput, formatEur } from "@/lib/kvit/text";
 import type { CostCategory } from "@/lib/types/database.types";
 
@@ -13,14 +17,19 @@ const label = (key: string) => {
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
 
+export type MonthReceipt = { id: string; path: string; url: string | null };
+
 // Znesek kategorije po mesecih; shrani se ob zapustitvi polja (prazno = izbriši).
+// Vsak mesec ima gumb za račun (Kamera / Galerija / Datoteke), računov je lahko več.
 export default function CostMonths({
   category,
   months,
   values,
   liveKey,
+  receipts,
 }: {
   category: CostCategory;
+  receipts: Record<string, MonthReceipt[]>; // YYYY-MM → računi meseca
   months: string[]; // YYYY-MM, najnovejši prvi
   values: Record<string, number>; // YYYY-MM → znesek
   liveKey?: string; // Hrana: ta mesec je živa vsota iz Cekarja (samo branje)
@@ -37,15 +46,28 @@ export default function CostMonths({
       <ul className="divide-y divide-gray-100 dark:divide-gray-800">
         {months.map((k) =>
           k === liveKey ? (
-            <li key={k} className="flex items-center gap-3 px-4 py-3">
-              <span className="min-w-0 flex-1 text-sm">
-                {label(k)}
-                <span className="ml-1.5 text-xs text-gray-500 dark:text-gray-400">· iz Cekarja</span>
-              </span>
+            <CostRow
+              key={k}
+              category={category}
+              month={k}
+              receipts={receipts[k] ?? []}
+              title={
+                <>
+                  {label(k)}
+                  <span className="ml-1.5 text-xs text-gray-500 dark:text-gray-400">· iz Cekarja</span>
+                </>
+              }
+            >
               <span className="pr-1 text-sm font-semibold tabular-nums">{formatEur(values[k] ?? 0)}</span>
-            </li>
+            </CostRow>
           ) : (
-            <Row key={`${category}-${k}-${values[k] ?? ""}`} category={category} month={k} value={values[k]} />
+            <Row
+              key={`${category}-${k}-${values[k] ?? ""}`}
+              category={category}
+              month={k}
+              value={values[k]}
+              receipts={receipts[k] ?? []}
+            />
           )
         )}
       </ul>
@@ -57,7 +79,115 @@ export default function CostMonths({
   );
 }
 
-function Row({ category, month, value }: { category: CostCategory; month: string; value?: number }) {
+// Vrstica meseca: ime (pod njim sličice računov), znesek, gumb za račun.
+function CostRow({
+  category,
+  month,
+  receipts,
+  title,
+  children,
+  error: amountError,
+}: {
+  category: CostCategory;
+  month: string;
+  receipts: MonthReceipt[];
+  title: ReactNode;
+  children: ReactNode;
+  error?: string | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState<MonthReceipt | null>(null);
+  const [, startTransition] = useTransition();
+
+  const pick = async (file: File) => {
+    setOpen(false);
+    setError(null);
+    setUploading(true);
+    try {
+      const path = await uploadCostReceipt(file);
+      const res = await addCostReceiptAction({ category, month, path });
+      if (res.error) {
+        setError(res.error);
+        void removeCostReceipt(path);
+      }
+    } catch {
+      setError("Računa ni bilo mogoče naložiti.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <li className="px-4 py-2">
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <span className="block text-sm">{title}</span>
+          {(receipts.length > 0 || uploading) && (
+            <div className="mt-1 flex flex-wrap gap-1">
+              {receipts.map((r) => (
+                <ReceiptThumb key={r.id} path={r.path} url={r.url} onClick={() => setView(r)} className="size-8" />
+              ))}
+              {uploading && (
+                <span className="flex size-8 items-center justify-center rounded-md border border-dashed border-gray-300 text-[9px] text-gray-400 dark:border-gray-700">
+                  …
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+        {children}
+        <button
+          type="button"
+          disabled={uploading}
+          onClick={() => setOpen((v) => !v)}
+          aria-label={`${label(month)} — dodaj račun`}
+          aria-expanded={open}
+          title="Dodaj račun"
+          className={clsx(
+            "flex size-9 shrink-0 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800",
+            open && "bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-gray-100",
+            uploading && "opacity-60"
+          )}
+        >
+          <IconCamera className="size-[18px]" />
+        </button>
+      </div>
+      {open && <SourceButtons className="mt-2" disabled={uploading} onPick={pick} />}
+      {(error || amountError) && (
+        <p className="mt-1 text-right text-xs text-red-600 dark:text-red-400">{error ?? amountError}</p>
+      )}
+      <ReceiptViewer
+        key={view?.id ?? "none"}
+        receipt={view}
+        onClose={() => setView(null)}
+        onDelete={
+          view
+            ? () =>
+                startTransition(async () => {
+                  const res = await deleteCostReceiptAction(view.id);
+                  if (res.error) setError(res.error);
+                  setView(null);
+                })
+            : undefined
+        }
+      />
+    </li>
+  );
+}
+
+function Row({
+  category,
+  month,
+  value,
+  receipts,
+}: {
+  category: CostCategory;
+  month: string;
+  value?: number;
+  receipts: MonthReceipt[];
+}) {
   const [text, setText] = useState(value === undefined ? "" : amountInput(value));
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -70,9 +200,7 @@ function Row({ category, month, value }: { category: CostCategory; month: string
     });
   };
   return (
-    <li className="px-4 py-2">
-      <div className="flex items-center gap-3">
-        <span className="min-w-0 flex-1 text-sm">{label(month)}</span>
+    <CostRow category={category} month={month} receipts={receipts} title={label(month)} error={error}>
         <div className="flex w-32 items-center gap-1">
           <Input
             inputMode="decimal"
@@ -87,8 +215,6 @@ function Row({ category, month, value }: { category: CostCategory; month: string
           />
           <span className="text-sm text-gray-500">€</span>
         </div>
-      </div>
-      {error && <p className="mt-1 text-right text-xs text-red-600 dark:text-red-400">{error}</p>}
-    </li>
+    </CostRow>
   );
 }

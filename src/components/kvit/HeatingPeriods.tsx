@@ -4,7 +4,8 @@ import { useState } from "react";
 import Modal from "@/components/ui/Modal";
 import Button from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Input";
-import { IconPlus } from "@/components/ui/icons";
+import { IconPlus, IconReceipt } from "@/components/ui/icons";
+import { ReceiptField, useReceiptUpload } from "@/components/kvit/Receipt";
 import { FormButtons, useSubmit } from "@/components/kvit/FormParts";
 import { deleteHeatingPeriodAction, saveHeatingPeriodAction } from "@/actions/kvit";
 import { todayIso } from "@/lib/kvit/balance";
@@ -25,7 +26,13 @@ function duration(days: number) {
 }
 
 // Zavihek Ogrevanje: polnitve olja od natankanja do dneva, ko ga zmanjka.
-export default function HeatingPeriods({ periods }: { periods: KvitHeatingPeriod[] }) {
+export default function HeatingPeriods({
+  periods,
+  receiptUrls,
+}: {
+  periods: KvitHeatingPeriod[];
+  receiptUrls: Record<string, string>; // id polnitve → začasna povezava do računa
+}) {
   const [dialog, setDialog] = useState<{ period: KvitHeatingPeriod | null } | null>(null);
   const today = todayIso();
 
@@ -48,7 +55,8 @@ export default function HeatingPeriods({ periods }: { periods: KvitHeatingPeriod
                   className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-left dark:border-gray-800 dark:bg-gray-900"
                 >
                   <div className="flex items-baseline justify-between gap-3">
-                    <span className="text-sm font-medium">
+                    <span className="flex items-center gap-1.5 text-sm font-medium">
+                      {p.receipt_path && <IconReceipt className="size-3.5 text-gray-400" aria-label="Ima račun" />}
                       {fmtDay(p.started_on)} – {p.ended_on ? fmtDay(p.ended_on) : "še traja"}
                     </span>
                     <span className="font-semibold tabular-nums">{formatEur(p.amount)}</span>
@@ -87,6 +95,7 @@ export default function HeatingPeriods({ periods }: { periods: KvitHeatingPeriod
           <PeriodForm
             key={dialog.period?.id ?? "new"}
             period={dialog.period}
+            receiptUrl={dialog.period ? (receiptUrls[dialog.period.id] ?? null) : null}
             onClose={() => setDialog(null)}
           />
         )}
@@ -95,7 +104,16 @@ export default function HeatingPeriods({ periods }: { periods: KvitHeatingPeriod
   );
 }
 
-function PeriodForm({ period, onClose }: { period: KvitHeatingPeriod | null; onClose: () => void }) {
+function PeriodForm({
+  period,
+  receiptUrl,
+  onClose,
+}: {
+  period: KvitHeatingPeriod | null;
+  receiptUrl: string | null;
+  onClose: () => void;
+}) {
+  const receipt = useReceiptUpload(period?.receipt_path ?? null, receiptUrl);
   const [startedOn, setStartedOn] = useState(period?.started_on ?? todayIso());
   const [endedOn, setEndedOn] = useState(period?.ended_on ?? "");
   const [amount, setAmount] = useState(period ? amountInput(period.amount) : "");
@@ -107,9 +125,19 @@ function PeriodForm({ period, onClose }: { period: KvitHeatingPeriod | null; onC
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        run(() =>
-          saveHeatingPeriodAction({ id: period?.id, startedOn, endedOn, amount, liters, note })
-        );
+        run(async () => {
+          const res = await saveHeatingPeriodAction({
+            id: period?.id,
+            startedOn,
+            endedOn,
+            amount,
+            liters,
+            note,
+            receiptPath: receipt.path,
+          });
+          if (!res.error) receipt.commit();
+          return res;
+        });
       }}
       className="space-y-4"
     >
@@ -161,6 +189,7 @@ function PeriodForm({ period, onClose }: { period: KvitHeatingPeriod | null; onC
       <Field label="Opomba (neobvezno)" htmlFor="heat-note">
         <Input id="heat-note" placeholder="npr. dobavitelj" value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
+      <ReceiptField receipt={receipt} />
       {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
       <FormButtons
         onClose={onClose}

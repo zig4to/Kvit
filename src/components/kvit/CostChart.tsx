@@ -70,7 +70,12 @@ export default function CostChart({
       </div>
 
       {/* Filter: skupni stroški ali ena kategorija. */}
-      <div className="-mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 pb-0.5" role="group" aria-label="Filter grafa">
+      {/* Brez drsnika: vodoravno se še vedno pomika (dotik / kolešček), traku pa ni. */}
+      <div
+        className="-mx-1 mb-4 flex gap-1 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        role="group"
+        aria-label="Filter grafa"
+      >
         {filters.map((f) => (
           <button
             key={f}
@@ -78,7 +83,7 @@ export default function CostChart({
             aria-pressed={f === filter}
             onClick={() => setFilter(f)}
             className={clsx(
-              "whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition-all",
+              "whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium transition-all",
               f === filter
                 ? "bg-violet-600 text-white dark:bg-violet-500"
                 : "bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"

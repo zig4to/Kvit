@@ -8,7 +8,8 @@ import { deleteEntryAction, saveEntryAction } from "@/actions/kvit";
 import { amountInput, parseAmount } from "@/lib/kvit/text";
 import { monthKey, todayIso } from "@/lib/kvit/balance";
 import { removeReceipt, uploadReceipt } from "@/lib/kvit/car-photo";
-import { IconCamera, IconTrash } from "@/components/ui/icons";
+import { IconTrash } from "@/components/ui/icons";
+import { ReceiptButton } from "@/components/kvit/Receipt";
 import type { EntryKind, EntryProof, KvitEntry } from "@/lib/types/database.types";
 import clsx from "@/lib/utils/clsx";
 
@@ -287,16 +288,12 @@ function EntryForm({
             </div>
           </div>
         ) : (
-          <label
-            className={clsx(
-              "flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 px-3 py-3 text-sm font-medium text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800",
-              uploading && "pointer-events-none opacity-60"
-            )}
-          >
-            <IconCamera className="h-5 w-5" />
-            {uploading ? "Nalagam …" : "Slikaj račun"}
-            <input type="file" accept="image/*" className="hidden" disabled={uploading} onChange={(e) => pickReceipt(e.target.files?.[0])} />
-          </label>
+          <ReceiptButton
+            pdf={false}
+            uploading={uploading}
+            label="Slikaj račun"
+            onPick={(f) => void pickReceipt(f)}
+          />
         )}
       </div>
 

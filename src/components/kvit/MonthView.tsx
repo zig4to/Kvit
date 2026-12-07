@@ -9,7 +9,9 @@ import Modal from "@/components/ui/Modal";
 import PromptDialog from "@/components/ui/PromptDialog";
 import EntryDialog, { KINDS } from "@/components/kvit/EntryDialog";
 import CostChart from "@/components/kvit/CostChart";
-import { IconCheck, IconChevronLeft, IconChevronRight, IconPlus } from "@/components/ui/icons";
+import { OtherCostModal, type OtherCostEdit } from "@/components/kvit/OtherCostDialog";
+import type { OtherShare } from "@/lib/kvit/other";
+import { IconCheck, IconChevronLeft, IconChevronRight, IconPlus, IconReceipt } from "@/components/ui/icons";
 import {
   addMonthAction,
   setMonthNoteAction,
@@ -49,6 +51,7 @@ export default function MonthView({
   receiptUrls,
   costs,
   costHistory,
+  otherReceiptUrls,
 }: {
   people: PersonTab[];
   personId: string;
@@ -64,7 +67,9 @@ export default function MonthView({
   householdId: string;
   receiptUrls: Record<string, string>; // id vnosa → začasna povezava do slike računa
   // Stroški meseca iz ostalih zavihkov (informativno); inTotal = šteje v vsoto, ki se deli na tri.
-  costs: { label: string; amount: number | null; inTotal: boolean; note?: string }[];
+  // items: samo pri „Ostalo“ — nepogosti stroški meseca (zložljivo, klik uredi).
+  costs: { label: string; amount: number | null; inTotal: boolean; note?: string; items?: OtherShare[] }[];
+  otherReceiptUrls: Record<string, string>; // id stroška Ostalo → začasna povezava do računa
   costHistory: { key: string; total: number; parts: Record<string, number>; empty: boolean }[]; // graf informativnih stroškov po mesecih
 }) {
   const router = useRouter();
@@ -73,6 +78,7 @@ export default function MonthView({
   const [confirmSettle, setConfirmSettle] = useState(false);
   const [viewReceipt, setViewReceipt] = useState<string | null>(null);
   const [confirmAddPrev, setConfirmAddPrev] = useState(false);
+  const [otherEdit, setOtherEdit] = useState<OtherCostEdit | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -88,6 +94,7 @@ export default function MonthView({
       .channel("kvit-ledger")
       .on("postgres_changes", { event: "*", schema: "public", table: "kvit_entries" }, refresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "kvit_months" }, refresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "kvit_other_costs" }, refresh)
       .subscribe();
     return () => {
       clearTimeout(timer);
@@ -117,8 +124,8 @@ export default function MonthView({
 
   return (
     <div className="space-y-4 pb-6">
-      {/* Sin vidi samo svoj mesec; preklop med sinovoma ima samo mama. */}
-      {people.length > 1 && !people.some((p) => p.isMe) && (
+      {/* Preklop med sinovoma: svoj mesec urejaš, bratovega samo gledaš (mama oba samo gleda). */}
+      {people.length > 1 && (
         <div
           className="grid gap-1 rounded-lg bg-gray-100 p-1 dark:bg-gray-800"
           style={{ gridTemplateColumns: `repeat(${people.length}, minmax(0, 1fr))` }}
@@ -193,7 +200,55 @@ export default function MonthView({
         </summary>
         <div className="border-t border-gray-100 px-4 pb-4 pt-3 dark:border-gray-800">
           <ul className="space-y-1">
-            {costs.map((c) => (
+            {costs.map((c) =>
+              c.items && c.items.length > 0 ? (
+                <li key={c.label}>
+                  {/* Ostalo: zloženo, odpre posamezne nepogoste stroške (del na ta mesec). */}
+                  <details className="group/other">
+                    <summary className="flex cursor-pointer list-none justify-between gap-2 [&::-webkit-details-marker]:hidden">
+                      <span className="flex items-center gap-1 text-gray-600 dark:text-gray-400">
+                        {c.label}
+                        <IconChevronRight className="size-3.5 text-gray-400 transition-transform group-open/other:rotate-90" />
+                      </span>
+                      <span className="tabular-nums">{formatEur(c.amount ?? 0)}</span>
+                    </summary>
+                    <ul className="mt-1 space-y-1 border-l-2 border-violet-500/30 pl-3">
+                      {c.items.map((i) => (
+                        <li key={i.id}>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOtherEdit({
+                                id: i.id,
+                                label: i.label,
+                                total: i.total,
+                                startKey: i.startKey,
+                                months: i.months,
+                                note: i.note,
+                                receiptPath: i.receiptPath,
+                                receiptUrl: otherReceiptUrls[i.id] ?? null,
+                              })
+                            }
+                            className="flex w-full justify-between gap-2 text-left text-xs hover:text-gray-900 dark:hover:text-gray-100"
+                          >
+                            <span className="flex items-center gap-1 text-gray-500 dark:text-gray-400">
+                              {i.receiptPath && <IconReceipt className="size-3.5 shrink-0" aria-label="Ima račun" />}
+                              {i.label}
+                              {i.months > 1 && (
+                                <span className="text-gray-400 dark:text-gray-500">
+                                  {" "}
+                                  · {formatEur(i.total)} ÷ {i.months} ({i.index}/{i.months})
+                                </span>
+                              )}
+                            </span>
+                            <span className="tabular-nums">{formatEur(i.amount)}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                </li>
+              ) : (
               <li key={c.label} className="flex justify-between gap-2">
                 <span className={clsx("text-gray-600 dark:text-gray-400", !c.inTotal && "line-through opacity-60")}>
                   {c.label}
@@ -205,7 +260,8 @@ export default function MonthView({
                   </span>
                 </span>
               </li>
-            ))}
+              )
+            )}
           </ul>
           {(() => {
             const total = costs.reduce((a, c) => a + (c.inTotal ? (c.amount ?? 0) : 0), 0);
@@ -225,6 +281,12 @@ export default function MonthView({
           <CostChart data={costHistory} selectedKey={row.key} />
         </div>
       </details>
+      <OtherCostModal
+        open={otherEdit !== null}
+        onClose={() => setOtherEdit(null)}
+        cost={otherEdit}
+        defaultMonth={row.key}
+      />
 
       {confirmAddPrev && (
         <div className="space-y-2 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
@@ -269,7 +331,7 @@ export default function MonthView({
           {Math.abs(row.carryIn) > 0.004 && (
             <div className="flex justify-between gap-2">
               <dt className="text-gray-500 dark:text-gray-400">
-                {row.carryIn > 0 ? `Prenos dolga iz ${prevGen}` : `Dobropis iz ${prevGen}`}
+                {row.carryIn > 0 ? `Prenos neplačanih stroškov iz ${prevGen}` : `Dobropis iz ${prevGen}`}
               </dt>
               <dd className="tabular-nums">
                 {row.carryIn > 0 ? "+" : "−"}
