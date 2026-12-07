@@ -65,7 +65,15 @@ export const IconEyeOff = (p: SVGProps<SVGSVGElement>) => (
   </Base>
 );
 
-export const IconReceipt = (p: SVGProps<SVGSVGElement>) => (
+export const IconFile = (p: SVGProps<SVGSVGElement>) => (
+  <Base {...p}>
+    <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+    <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+    <path d="M10 13H8M16 13h-4M16 17H8" />
+  </Base>
+);
+
+export const IconReceipt =(p: SVGProps<SVGSVGElement>) => (
   <Base {...p}>
     <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z" />
     <path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8" />

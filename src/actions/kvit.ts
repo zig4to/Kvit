@@ -52,6 +52,7 @@ const fail = (message: string | undefined, fallback: string): KvitResult => ({
   error: message || fallback,
 });
 
+const COST_RECEIPTS = "kvit-stroski"; // 0026: računi stroškov gospodinjstva
 const isKey = (k: string) => /^\d{4}-(0[1-9]|1[0-2])$/.test(k);
 
 // Zagotovi, da mesec `key` obstaja v bazi, in zapolni vrzel od zadnjega
@@ -953,6 +954,7 @@ export async function saveHeatingPeriodAction(input: {
   amount: string;
   liters: string;
   note: string;
+  receiptPath?: string | null;
 }): Promise<KvitResult> {
   const c = await ctx();
   if (c.error !== undefined) return { error: c.error };
@@ -968,7 +970,13 @@ export async function saveHeatingPeriodAction(input: {
   const liters = parseAmount(input.liters);
   if (liters !== null && (Number.isNaN(liters) || liters <= 0))
     return { error: "Vpiši veljavno količino litrov ali pusti prazno." };
+  const receipt = input.receiptPath ?? null;
+  if (receipt && !receipt.startsWith(`${c.householdId}/`)) return { error: "Neveljaven račun." };
+  const old = input.id
+    ? (await c.supabase.from("kvit_heating_periods").select("receipt_path").eq("id", input.id).maybeSingle()).data
+    : null;
   const row = {
+    receipt_path: receipt,
     started_on: input.startedOn,
     ended_on: endedOn,
     amount,
@@ -979,14 +987,102 @@ export async function saveHeatingPeriodAction(input: {
     ? await c.supabase.from("kvit_heating_periods").update(row).eq("id", input.id)
     : await c.supabase.from("kvit_heating_periods").insert({ ...row, household_id: c.householdId });
   if (error) return fail(undefined, "Shranjevanje ni uspelo.");
+  if (old?.receipt_path && old.receipt_path !== receipt)
+    await c.supabase.storage.from(COST_RECEIPTS).remove([old.receipt_path]);
   return done();
 }
 
 export async function deleteHeatingPeriodAction(id: string): Promise<KvitResult> {
   const c = await ctx();
   if (c.error !== undefined) return { error: c.error };
+  const { data: period } = await c.supabase.from("kvit_heating_periods").select("receipt_path").eq("id", id).maybeSingle();
   const { error } = await c.supabase.from("kvit_heating_periods").delete().eq("id", id);
   if (error) return fail(undefined, "Brisanje ni uspelo.");
+  if (period?.receipt_path) await c.supabase.storage.from(COST_RECEIPTS).remove([period.receipt_path]);
+  return done();
+}
+
+// Ostalo (0025): nepogost strošek gospodinjstva — v mesec `monthKey` ali
+// razdeljen na 12 mesecev od njega naprej.
+export async function saveOtherCostAction(input: {
+  id?: string;
+  label: string;
+  amount: string;
+  monthKey: string;
+  months: number;
+  note: string;
+  receiptPath?: string | null; // račun v bucketu kvit-stroski (že naložen iz brskalnika)
+}): Promise<KvitResult> {
+  const c = await ctx();
+  if (c.error !== undefined) return { error: c.error };
+  const label = input.label.trim();
+  if (!label) return { error: "Vpiši ime stroška, npr. Dimnikar." };
+  const amount = parseAmount(input.amount);
+  if (amount === null || Number.isNaN(amount) || amount <= 0)
+    return { error: "Vpiši znesek, npr. 120." };
+  if (!isKey(input.monthKey)) return { error: "Izberi mesec." };
+  if (input.months !== 1 && input.months !== 12) return { error: "Neveljavna delitev." };
+  const receipt = input.receiptPath ?? null;
+  if (receipt && !receipt.startsWith(`${c.householdId}/`)) return { error: "Neveljaven račun." };
+  const old = input.id
+    ? (await c.supabase.from("kvit_other_costs").select("receipt_path").eq("id", input.id).maybeSingle()).data
+    : null;
+  const row = {
+    receipt_path: receipt,
+    label,
+    amount,
+    month: `${input.monthKey}-01`,
+    months: input.months as 1 | 12,
+    note: input.note.trim() || null,
+  };
+  const { error } = input.id
+    ? await c.supabase.from("kvit_other_costs").update(row).eq("id", input.id)
+    : await c.supabase.from("kvit_other_costs").insert({ ...row, household_id: c.householdId });
+  if (error) return fail(undefined, "Shranjevanje ni uspelo.");
+  if (old?.receipt_path && old.receipt_path !== receipt)
+    await c.supabase.storage.from(COST_RECEIPTS).remove([old.receipt_path]);
+  return done();
+}
+
+export async function deleteOtherCostAction(id: string): Promise<KvitResult> {
+  const c = await ctx();
+  if (c.error !== undefined) return { error: c.error };
+  const { data: cost } = await c.supabase.from("kvit_other_costs").select("receipt_path").eq("id", id).maybeSingle();
+  const { error } = await c.supabase.from("kvit_other_costs").delete().eq("id", id);
+  if (error) return fail(undefined, "Brisanje ni uspelo.");
+  if (cost?.receipt_path) await c.supabase.storage.from(COST_RECEIPTS).remove([cost.receipt_path]);
+  return done();
+}
+
+// Računi mesečnih kategorij (0026): poljubno mnogo na kategorijo in mesec.
+export async function addCostReceiptAction(input: {
+  category: string;
+  month: string; // YYYY-MM
+  path: string;
+}): Promise<KvitResult> {
+  const c = await ctx();
+  if (c.error !== undefined) return { error: c.error };
+  const category = input.category as "telekom" | "elektrika" | "hrana" | "komunala";
+  if (!["telekom", "elektrika", "hrana", "komunala"].includes(category)) return { error: "Neveljavna kategorija." };
+  if (!isKey(input.month)) return { error: "Neveljaven mesec." };
+  if (!input.path.startsWith(`${c.householdId}/`)) return { error: "Neveljaven račun." };
+  const { error } = await c.supabase
+    .from("kvit_cost_receipts")
+    .insert({ household_id: c.householdId, category, month: `${input.month}-01`, path: input.path });
+  if (error) {
+    await c.supabase.storage.from(COST_RECEIPTS).remove([input.path]);
+    return fail(undefined, "Računa ni bilo mogoče shraniti.");
+  }
+  return done();
+}
+
+export async function deleteCostReceiptAction(id: string): Promise<KvitResult> {
+  const c = await ctx();
+  if (c.error !== undefined) return { error: c.error };
+  const { data: r } = await c.supabase.from("kvit_cost_receipts").select("path").eq("id", id).maybeSingle();
+  const { error } = await c.supabase.from("kvit_cost_receipts").delete().eq("id", id);
+  if (error) return fail(undefined, "Brisanje ni uspelo.");
+  if (r?.path) await c.supabase.storage.from(COST_RECEIPTS).remove([r.path]);
   return done();
 }
 

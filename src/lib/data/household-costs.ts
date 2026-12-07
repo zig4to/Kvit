@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addMonths, monthKey } from "@/lib/kvit/balance";
 import { heatingForMonth } from "@/lib/kvit/heating";
+import { otherForMonth, type OtherShare } from "@/lib/kvit/other";
 import type { CostCategory, Database } from "@/lib/types/database.types";
 
 type Supa = SupabaseClient<Database>;
@@ -14,15 +15,23 @@ export const COST_CATEGORIES: { id: CostCategory; label: string }[] = [
   { id: "komunala", label: "Komunala" },
 ];
 export const RTV_LABEL = "RTV prispevek";
+export const OTHER_LABEL = "Ostalo"; // nepogosti stroški (0025), pod RTV
 export const RTV_MONTHLY = 14.02; // fiksni RTV prispevek na mesec
 export const HEATING_EXCLUDED_UNTIL = "2027-09"; // ogrevanje ni v izračunu do vključno tega meseca
 export const SHARE_PEOPLE = 3; // stroški gospodinjstva se delijo na tri
 
 // note: majhno besedilo desno; prečrtana vrstica (inTotal = false) je izvzeta iz izračuna.
-export type CostLine = { label: string; amount: number | null; inTotal: boolean; note?: string };
+// items: samo pri „Ostalo“ — posamezni nepogosti stroški tega meseca.
+export type CostLine = { label: string; amount: number | null; inTotal: boolean; note?: string; items?: OtherShare[] };
 export type MonthCosts = { lines: CostLine[]; total: number; share: number };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+// Ostalo (0025): vsi nepogosti stroški gospodinjstva.
+export async function getOtherCosts(supabase: Supa) {
+  const { data } = await supabase.from("kvit_other_costs").select("*").order("month");
+  return (data ?? []).map((c) => ({ ...c, amount: Number(c.amount), months: Number(c.months) as 1 | 12 }));
+}
 
 export async function getHeatingPeriods(supabase: Supa) {
   const { data } = await supabase
@@ -77,7 +86,7 @@ export async function getHouseholdCosts(
   fromKey: string,
   untilKey: string
 ): Promise<Map<string, MonthCosts>> {
-  const [{ data: rows }, heating, food] = await Promise.all([
+  const [{ data: rows }, heating, food, other] = await Promise.all([
     supabase
       .from("kvit_household_costs")
       .select("category, month, amount")
@@ -85,6 +94,7 @@ export async function getHouseholdCosts(
       .lte("month", `${untilKey}-01`),
     getHeatingPeriods(supabase),
     getFood(supabase, fromKey),
+    getOtherCosts(supabase),
   ]);
   const result = new Map<string, MonthCosts>();
   for (let key = fromKey; key <= untilKey; key = addMonths(key, 1)) {
@@ -105,6 +115,13 @@ export async function getHouseholdCosts(
       return { label, amount: found ? Number(found.amount) : null, inTotal: true };
     });
     lines.push({ label: RTV_LABEL, amount: RTV_MONTHLY, inTotal: true });
+    const items = otherForMonth(other, key);
+    lines.push({
+      label: OTHER_LABEL,
+      amount: items.length ? round2(items.reduce((a, i) => a + i.amount, 0)) : null,
+      inTotal: true,
+      items,
+    });
     const total = round2(lines.reduce((a, c) => a + (c.inTotal ? (c.amount ?? 0) : 0), 0));
     result.set(key, { lines, total, share: round2(total / SHARE_PEOPLE) });
   }

@@ -66,6 +66,32 @@ export async function uploadReceipt(file: File, householdId: string, userId: str
   return path;
 }
 
+// Računi stroškov gospodinjstva (0026_cost_receipts.sql): skupen bucket, pot
+// <household_id>/<uuid>.<ext> — celo gospodinjstvo bere, nalaga, briše.
+// Sprejme sliko (pomanjšano) ali PDF (npr. račun Telekoma iz e-pošte).
+export const COST_RECEIPT_BUCKET = "kvit-stroski";
+
+export const isPdf = (path: string) => path.toLowerCase().endsWith(".pdf");
+
+export async function uploadCostReceipt(file: File): Promise<string> {
+  const supabase = createClient();
+  const { data: householdId, error: hhError } = await supabase.rpc("kvit_my_household");
+  if (hhError || !householdId) throw hhError ?? new Error("Ni gospodinjstva.");
+  const pdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+  const blob = pdf ? file : await shrink(file, RECEIPT_MAX_SIDE);
+  const ext = pdf ? "pdf" : blob.type === "image/jpeg" ? "jpg" : file.name.split(".").pop() || "jpg";
+  const path = `${householdId}/${randomId()}.${ext.toLowerCase()}`;
+  const { error } = await supabase.storage
+    .from(COST_RECEIPT_BUCKET)
+    .upload(path, blob, { contentType: pdf ? "application/pdf" : blob.type || file.type, upsert: false });
+  if (error) throw error;
+  return path;
+}
+
+export async function removeCostReceipt(path: string) {
+  await createClient().storage.from(COST_RECEIPT_BUCKET).remove([path]);
+}
+
 // Odstrani naloženo sliko računa, ki ni bila shranjena (preklic obrazca).
 export async function removeReceipt(path: string) {
   await createClient().storage.from(RECEIPT_BUCKET).remove([path]);
