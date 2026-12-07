@@ -44,6 +44,12 @@ assert.deepEqual(gap.map((r) => [r.key, r.virtual, r.balance]), [
 // Brez mesecev: začne pri tekočem.
 assert.deepEqual(computeLedger([], 350, "2026-11").map((r) => r.balance), [350]);
 
+// Brez lastnih mesecev, a gospodinjstvo začne prej: začne pri startKey.
+assert.deepEqual(
+  computeLedger([], 350, "2026-12", { "2026-11": 331.7, "2026-12": 100 }, "2026-11").map((r) => [r.key, r.virtual, r.balance]),
+  [["2026-11", true, 331.7], ["2026-12", true, 431.7]]
+);
+
 assert.equal(addMonths("2026-12", 1), "2027-01");
 assert.equal(addMonths("2026-01", -1), "2025-12");
 
@@ -108,3 +114,16 @@ assert.equal(tripCost(120, 6, 1.738), 12.51);
 assert.equal(tripCost(50, 7, 1.413), 4.95);
 assert.equal(tripCost(0, 6, 1.7), 0);
 console.log("check-cars: vse OK");
+
+// Ostalo (0025): enkratno v svoj mesec, ÷ 12 od začetnega meseca, zadnji mesec dobi ostanek.
+const { otherForMonth } = await import("../src/lib/kvit/other.ts");
+const other = [
+  { id: "a", label: "Dimnikar", amount: 100, month: "2026-12-01", months: 12 },
+  { id: "b", label: "Servis peči", amount: 80, month: "2027-01-01", months: 1 },
+];
+assert.deepEqual(otherForMonth(other, "2026-11"), []);
+assert.deepEqual(otherForMonth(other, "2026-12").map((o) => [o.label, o.amount, o.index]), [["Dimnikar", 8.33, 1]]);
+assert.deepEqual(otherForMonth(other, "2027-01").map((o) => [o.label, o.amount]), [["Dimnikar", 8.33], ["Servis peči", 80]]);
+assert.deepEqual(otherForMonth(other, "2027-11").map((o) => o.amount), [8.37]);
+assert.deepEqual(otherForMonth(other, "2027-12"), []);
+console.log("check-other: vse OK");

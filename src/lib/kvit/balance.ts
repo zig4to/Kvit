@@ -58,11 +58,14 @@ export function computeLedger(
   months: LedgerInputMonth[],
   defaultFixed: number,
   untilKey: string,
-  fixedFor?: Record<string, number>
+  fixedFor?: Record<string, number>,
+  startKey?: string // najkasnejši začetek (v aplikaciji prvi mesec gospodinjstva)
 ): LedgerRow[] {
   const byKey = new Map(months.map((m) => [m.key, m]));
   const sorted = [...byKey.keys()].sort();
-  const first = sorted[0] && sorted[0] < untilKey ? sorted[0] : untilKey;
+  let first = sorted[0] && sorted[0] < untilKey ? sorted[0] : untilKey;
+  // Član, ki v mesecu ne vnese ničesar, meseca ne izgubi.
+  if (startKey && startKey < first) first = startKey;
   const last = sorted.length && sorted[sorted.length - 1] > untilKey ? sorted[sorted.length - 1] : untilKey;
 
   const rows: LedgerRow[] = [];

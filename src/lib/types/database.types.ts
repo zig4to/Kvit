@@ -264,6 +264,32 @@ export type KvitHeatingPeriod = {
   amount: number;
   liters: number | null;
   note: string | null;
+  receipt_path: string | null; // 0026, bucket kvit-stroski
+  created_by: string | null;
+  created_at: string;
+};
+
+// 0025: nepogost strošek (Ostalo) — v mesec `month` (months 1) ali ÷ 12 od `month` naprej.
+export type KvitOtherCost = {
+  id: string;
+  household_id: string;
+  label: string;
+  amount: number;
+  month: string; // 1. dan meseca
+  months: 1 | 12;
+  note: string | null;
+  receipt_path: string | null; // 0026, bucket kvit-stroski
+  created_by: string | null;
+  created_at: string;
+};
+
+// 0026: račun mesečne kategorije (več na mesec), bucket kvit-stroski.
+export type KvitCostReceipt = {
+  id: string;
+  household_id: string;
+  category: "telekom" | "elektrika" | "hrana" | "komunala";
+  month: string;
+  path: string;
   created_by: string | null;
   created_at: string;
 };
@@ -293,6 +319,8 @@ export type Database = {
       kvit_aktualno_log: Table<KvitAktualnoLog, "household_id" | "source" | "row_id" | "action" | "people">;
       kvit_debt_log: Table<KvitDebtLog, "household_id" | "debt_user_id" | "debt_id" | "action">;
       kvit_routes: Table<KvitRoute, "household_id" | "from_place" | "to_place" | "km">;
+      kvit_other_costs: Table<KvitOtherCost, "label" | "amount" | "month">;
+      kvit_cost_receipts: Table<KvitCostReceipt, "category" | "month" | "path">;
       kvit_trips: Table<
         KvitTrip,
         "car_id" | "driver_name" | "to_name" | "km" | "consumption" | "fuel_price" | "amount"

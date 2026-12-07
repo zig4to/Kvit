@@ -96,7 +96,9 @@ export async function getLedgers(supabase: Supa, untilKey: string): Promise<Memb
       })),
       member.monthly_amount,
       untilKey,
-      fixedFor
+      fixedFor,
+      // Vsak sin začne pri prvem mesecu gospodinjstva, tudi če sam še nič ni vnesel.
+      fromKey
     );
     return { member, rows, months: monthMap, entries: entryMap };
   });
