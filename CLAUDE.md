@@ -183,7 +183,7 @@ Sin vidi svoje kartice (`Card`; cela kartica je povezava, razen
    seznam razlogov „Zimske Gume · Berlingo · plačal Nejc 365 € (pol
    182,50 €)“ in gumb Poravnaj). Čisto desno stolpec **Račun**: prispevek
    vnosa k mojemu stanju (+ meni dolgujejo, − dolgujem; vsota zelena/rdeča), spodaj dvojna črta
-   in vsota „Skupaj“. Enako na vrhu `/avti`. Samo na domači
+   in vsota „Skupaj“. Na `/avti` se ne kaže (samo domača stran). Samo na domači
    strani (`names` prop, imena članov, mama na koncu) gumb **Dodaj
    strošek** → `ExpenseDialog`: kaj, znesek, Kdo je plačal, Kdo dolguje
    (lahko več), Koliko dolguje: Pol/Enako (znesek / (dolžniki + 1 + še oseb
@@ -229,7 +229,7 @@ z `debts`), `pending`. `record_ids` vsebuje id-je iz obeh tabel;
 rumeno „Plačal si Nejcu … — čaka na potrditev“ (Prekliči), upnik zeleno
 „Žiga pravi, da ti je plačal …“ (Potrdi / Zavrni). `confirmCarSettlementAction`
 (samo `to_name`) označi te vnose `settled`. Če „Poravnaj“ klikne upnik, se
-poravna takoj. Prikazano na domači strani in na vrhu `/avti`.
+poravna takoj. Prikazano samo na domači strani (na `/avti` ne).
 
 ### `/lajf` — mesečni obračun (`MonthView`)
 
@@ -267,6 +267,8 @@ dolg (preostanek = `amount − Σ potrjenih odplačil`, napredek, odplačila z o
 (privzeto ime „Skupni dolg“). Z mesečnim obračunom ni povezan.
 
 ### `/avti` — avti (`CarsView`)
+
+Pod zavihki avtov **kalkulator goriva** (`FuelCalculator`, zložljiv, nič ne shrani): koliko litrov dotankati v izposojenem avtu (izbran zavihek) = km × povprečna poraba / 100, poraba iz avta, cena `getFuelPrices` (goriva.si), vse ročno popravljivo; prikaže litre in ≈ €.
 
 `?avto=<id>&zapis=<id>` (`zapis` takoj odpre obrazec vnosa — povezava „Uredi
 na Avtih“ v razlogih na domači strani; ob zaprtju se odstrani). Zavihki avtov se menjajo **na odjemalcu** (`selectCar` +

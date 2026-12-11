@@ -467,7 +467,16 @@ export const IconHammer = (p: SVGProps<SVGSVGElement>) => (
   </Base>
 );
 
-export const IconInfo = (p: SVGProps<SVGSVGElement>) => (
+export const IconFuel = (p: SVGProps<SVGSVGElement>) => (
+  <Base {...p}>
+    <path d="M3 22h12" />
+    <path d="M4 9h10" />
+    <path d="M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18" />
+    <path d="M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 2 2a2 2 0 0 0 2-2V9.83a2 2 0 0 0-.59-1.42L18 5" />
+  </Base>
+);
+
+export const IconInfo =(p: SVGProps<SVGSVGElement>) => (
   <Base {...p}>
     <circle cx="12" cy="12" r="10" />
     <path d="M12 16v-4" />

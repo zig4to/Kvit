@@ -37,8 +37,9 @@ import {
 import { uploadCarPhoto } from "@/lib/kvit/car-photo";
 import { todayIso } from "@/lib/kvit/balance";
 import { amountInput, formatEur, parseAmount } from "@/lib/kvit/text";
-import type { CarBalance as Balance, CarDetail } from "@/lib/data/kvit";
-import CarBalance from "@/components/kvit/CarBalance";
+import type { CarDetail } from "@/lib/data/kvit";
+import type { FuelPrices } from "@/lib/data/fuel";
+import FuelCalculator from "@/components/kvit/FuelCalculator";
 import type {
   CarRecordKind,
   FuelType,
@@ -141,10 +142,6 @@ function Section({
   );
 }
 
-// „Žiga in Nejc“, „Žiga, Nejc in Mama“
-const joinNames = (names: string[]) =>
-  names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} in ${names[names.length - 1]}`;
-
 // Plačal / poravnano pri vnosu (pri avtu z enim lastnikom poravnano ni pomembno).
 function RecordBadges({ r, shared }: { r: KvitCarRecord; shared: boolean }) {
   return (
@@ -162,21 +159,6 @@ function RecordBadges({ r, shared }: { r: KvitCarRecord; shared: boolean }) {
         )
       )}
     </>
-  );
-}
-
-// Kdo komu dolguje za skupne avte (stroški na pol med lastnike) — s poravnavo
-// in potrditvijo (CarBalance, enako kot kartica Aktualno na domači strani).
-function SplitSummary({ cars, balance }: { cars: CarDetail[]; balance: Balance }) {
-  const shared = cars.filter((c) => c.owners.length > 1);
-  if (shared.length === 0) return null;
-  return (
-    <section className={clsx(CARD, "p-4")}>
-      <p className="mb-1 text-xs text-gray-500 dark:text-gray-400">
-        Skupni stroški · {joinNames(shared.map((c) => c.name))} · na pol
-      </p>
-      <CarBalance balance={balance} collapsible />
-    </section>
   );
 }
 
@@ -294,10 +276,10 @@ export default function CarsView({
   recordId,
   memberNames,
   initialOpen,
-  balance,
+  fuelPrices,
 }: {
   cars: CarDetail[];
-  balance: Balance; // kdo komu dolguje (iz pogleda prijavljenega člana)
+  fuelPrices: FuelPrices; // za kalkulator goriva
   carId: string | null;
   recordId: string | null;
   memberNames: string[]; // za izbiro „Plačal“
@@ -410,7 +392,7 @@ export default function CarsView({
         </button>
       </div>
 
-      <SplitSummary cars={cars} balance={balance} />
+      {car && <FuelCalculator key={car.id} car={car} fuelPrices={fuelPrices} />}
 
       {/* Slike ostalih avtov naložim vnaprej, da je zamenjava zavihka takojšnja. */}
       <div hidden aria-hidden="true">
