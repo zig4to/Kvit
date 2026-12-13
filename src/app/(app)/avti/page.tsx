@@ -31,6 +31,7 @@ export default async function CarsPage({
     <CarsView
       cars={cars}
       fuelPrices={fuelPrices}
+      myName={firstName(me.display_name)}
       carId={params.avto ?? null}
       recordId={params.zapis ?? null}
       memberNames={memberNames}

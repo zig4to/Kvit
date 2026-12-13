@@ -207,6 +207,8 @@ export type CarReason = {
   owedBy?: string; // samo strošek
   expense?: KvitSharedExpense; // samo strošek — za urejanje
   trip?: KvitTrip; // samo potni strošek
+  day: string; // datum vnosa (za razvrstitev, najnovejši zgoraj)
+  at: string; // za razvrstitev znotraj istega dne
   debts: Debt[]; // kdo komu dolguje zaradi tega vnosa (za poravnavo po parih)
 };
 
@@ -258,6 +260,8 @@ export async function getCarBalance(supabase: Supa, myName: string, myUserId?: s
       paidBy: r.paid_by.trim(),
       price: r.price,
       share: Math.round((r.price / car.owners.length) * 100) / 100,
+      day: r.day ?? "",
+      at: r.day ?? "",
       debts: openRecordDebts(r, car.owners),
     };
   };
@@ -269,6 +273,8 @@ export async function getCarBalance(supabase: Supa, myName: string, myUserId?: s
     price: e.amount,
     share: e.share,
     owedBy: e.owed_by,
+    day: e.day,
+    at: e.created_at,
     expense: e,
     debts: [{ from: e.owed_by, to: e.paid_by, amount: e.share }],
   });
@@ -280,6 +286,8 @@ export async function getCarBalance(supabase: Supa, myName: string, myUserId?: s
     price: t.amount,
     share: t.amount,
     owedBy: t.driver_name,
+    day: t.day,
+    at: t.created_at,
     trip: t,
     debts: [{ from: t.driver_name, to: t.to_name, amount: t.amount }],
   });
@@ -297,7 +305,8 @@ export async function getCarBalance(supabase: Supa, myName: string, myUserId?: s
   const all = [...open.map(toReason), ...openExp.map(expReason), ...openTrips.map(tripReason)];
   const reasons = all
     .map((r) => ({ ...r, debts: r.debts.filter((d) => !pendingPairs.get(r.id)?.has(pairKey(d.from, d.to))) }))
-    .filter((r) => r.debts.length > 0);
+    .filter((r) => r.debts.length > 0)
+    .sort((a, b) => b.day.localeCompare(a.day) || b.at.localeCompare(a.at));
   const pendingReasons = (p: (typeof pendingRows)[number]) => {
     const key = pairKey(p.from_name, p.to_name);
     return all

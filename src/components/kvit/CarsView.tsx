@@ -277,7 +277,9 @@ export default function CarsView({
   memberNames,
   initialOpen,
   fuelPrices,
+  myName,
 }: {
+  myName: string;
   cars: CarDetail[];
   fuelPrices: FuelPrices; // za kalkulator goriva
   carId: string | null;
@@ -392,7 +394,7 @@ export default function CarsView({
         </button>
       </div>
 
-      {car && <FuelCalculator key={car.id} car={car} fuelPrices={fuelPrices} />}
+      <FuelCalculator cars={cars} myName={myName} fuelPrices={fuelPrices} />
 
       {/* Slike ostalih avtov naložim vnaprej, da je zamenjava zavihka takojšnja. */}
       <div hidden aria-hidden="true">
