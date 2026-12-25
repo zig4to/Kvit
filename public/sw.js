@@ -8,7 +8,7 @@
    - vse ostalo (strani, RSC, ikone) — mreža najprej, predpomnilnik le kot rezerva.
    Ob spremembi te datoteke povečaj VERZIJA. */
 
-const VERZIJA = "v1";
+const VERZIJA = "v2";
 const CACHE = "kvit-" + VERZIJA;
 
 self.addEventListener("install", () => {
@@ -64,5 +64,40 @@ self.addEventListener("fetch", (e) => {
           .match(req)
           .then((hit) => hit || (req.mode === "navigate" ? caches.match("/") : Response.error()))
       )
+  );
+});
+
+// Obvestila (Web Push, 0028): strežnik pošlje { title, body, url, tag }.
+self.addEventListener("push", (e) => {
+  let d = {};
+  try {
+    d = e.data ? e.data.json() : {};
+  } catch {
+    d = { body: e.data ? e.data.text() : "" };
+  }
+  e.waitUntil(
+    self.registration.showNotification(d.title || "Kvit", {
+      body: d.body || "",
+      icon: "/icon.svg",
+      badge: "/icon.svg",
+      tag: d.tag,
+      data: { url: d.url || "/" },
+    })
+  );
+});
+
+// Tap na obvestilo: obstoječe okno Kvita v ospredje (in na naslov), sicer novo.
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || "/", self.location.origin).href;
+  e.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if (c.url.startsWith(self.location.origin) && "focus" in c) {
+          return c.focus().then((w) => (w && "navigate" in w ? w.navigate(url) : w));
+        }
+      }
+      return self.clients.openWindow(url);
+    })
   );
 });

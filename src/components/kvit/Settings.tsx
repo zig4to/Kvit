@@ -11,6 +11,7 @@ import { logoutAction } from "@/actions/auth";
 import Button from "@/components/ui/Button";
 import PromptDialog from "@/components/ui/PromptDialog";
 import ThemeToggle from "@/components/theme/ThemeToggle";
+import PushToggle from "@/components/kvit/PushToggle";
 import { IconCheck, IconCopy, IconHistory, IconLogout, IconPencil } from "@/components/ui/icons";
 import type { KvitMember, KvitMembership } from "@/lib/types/database.types";
 
@@ -146,6 +147,10 @@ export default function Settings({
             ))}
           </ul>
         </div>
+      </section>
+
+      <section className={CARD}>
+        <PushToggle />
       </section>
 
       <section className={CARD}>

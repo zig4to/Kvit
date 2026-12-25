@@ -44,7 +44,9 @@ npm run build
 
 - `.env.local`: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`
   (isti na Vercelu — brez njih produkcija vrne 500 „Your project's URL and Key
-  are required“).
+  are required“), `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (obvestila;
+  isti par na Vercelu — nov par razveljavi vse naročnine; brez njiju `notify` ne
+  naredi nič).
 - GitHub `https://github.com/zig4to/Kvit.git` (veja `main`), Vercel
   **https://kvit-pearl.vercel.app/** (regija dub1, `vercel.json`), deploy ob
   pushu na `main`.
@@ -89,6 +91,7 @@ v številke.
 | `0023_aktualno_log` | `kvit_aktualno_log` — dnevnik sprememb Aktualno (`source` `strosek`/`avto`/`pot`/`placilo`, `action` `dodano`/`urejeno`/`izbrisano`/`potrjeno`/`zavrnjeno`/`poravnano`/`odprto`, `people` = vpleteni imena, `old`/`new` = cela vrstica jsonb (+ `car`), `actor`); en sprožilec `kvit_aktualno_log_row` na `kvit_shared_expenses`, `kvit_car_records` (samo s ceno in ≥ 2 vpletenima), `kvit_trips`, `kvit_car_settlements`; RLS samo branje; obstoječi vnosi kot „dodano“. Prikaz: `/aktualno?pogled=spremembe` (`AktualnoLog`, filter `people @> {jaz[, oseba]}`) |
 | `0024_routes` | `kvit_routes` (`from_place`, `to_place`, `km > 0`) — znane relacije za potni strošek (`TripDialog` → `Routes`, `saveRouteAction` / `deleteRouteAction`); RLS `for all` prek gospodinjstva; začetne Dom – Ljubljana 60, Dom – Škofja Loka 16, Dom – Selca 40 |
 | `0025_other_costs` | `kvit_other_costs` (`label`, `amount > 0`, `month` = 1. dan, `months` 1 = enkratno / 12 = ÷ 12 od `month` naprej, `note`) — nepogosti stroški (npr. dimnikar); „+ Dodaj“ pri Ostalo na `/lajf/stroski` (`OtherCostModal`); v obračunu vrstica **Ostalo** pod RTV, zložljiva, klik na postavko jo uredi/izbriše; `otherForMonth` v `src/lib/kvit/other.ts` (brez importov, zadnji mesec dobi ostanek); šteje v vsoto ÷ 3; RLS `for all`, realtime |
+| `0028_push` | `kvit_push_subscriptions` (`user_id`, `endpoint` unique, `p256dh`, `auth`; RLS samo svoje); RPC `kvit_push_targets(p_names)` (naročnine članov z imeni, brez mene) in `kvit_push_forget(p_ids)` (security definer, samo gospodinjstvo). Glej Obvestila |
 | `0027_payments` | `kvit_shared_expenses.payment`, `status` `pending`/`confirmed`/`rejected` (obstoječi `confirmed`), `resolved_at`; `kvit_car_settlements.payment_id` — plačila med člani (Zapiši plačilo, glej Poravnava) |
 | `0026_cost_receipts` | bucket `kvit-stroski` (slike + PDF); `kvit_cost_receipts` (`category` telekom/elektrika/hrana/komunala, `month`, `path`; več na mesec) — gumb s kamero v vsaki vrstici na `/lajf/stroski` (`CostMonths`, sličice pod mesecem, klik = ogled/brisanje); `receipt_path` na `kvit_other_costs` in `kvit_heating_periods` (polje Račun v obrazcu). Komponente v `src/components/kvit/Receipt.tsx`: `SourceButtons` (Kamera / Galerija / Datoteke — tudi v `EntryDialog`, tam brez PDF), `ReceiptButton`, `ReceiptThumb`, `ReceiptViewer`, `useReceiptUpload` (naloži takoj, ob preklicu pobriše); `uploadCostReceipt` v `car-photo.ts` dobi gospodinjstvo prek RPC `kvit_my_household`; akcije `addCostReceiptAction` / `deleteCostReceiptAction`, shranjevanje/brisanje Ostalo in polnitve pobriše star račun |
 
@@ -172,6 +175,18 @@ rdeča pika na Domov, ko `countMyPending` v `kvit.ts` > 0 — prošnje, ki
 pokaže obvestilo nad spodnjo vrstico, po želji z **Razveljavi**
 (`useSubmit`.run(action, onOk); akcije ob vstavljanju vrnejo `ids`).
 `Modal` na telefonu zdrsne od spodaj. Uporabnik brez gospodinjstva vidi `Onboarding`.
+
+### Obvestila (Web Push, `0028`)
+
+Stikalo **Obvestila na tej napravi** v Nastavitvah (`PushToggle`): dovoljenje,
+`pushManager.subscribe` (VAPID), `savePushSubscriptionAction` (`src/actions/push.ts`).
+`notify(supabase, imena, {title, body, url?, tag?})` (`src/lib/push.ts`, `web-push`)
+kličejo akcije, ki ustvarijo prošnjo za potrditev: `saveTripAction` (nov → druga
+stran), `recordPaymentAction` (`pending` → prejemnik), `settleCarsAction`
+(upniku), `settleMonthAction` in `saveDebtPaymentAction` (nov → mama). Napaka
+nikoli ne podre akcije; 404/410 pobriše naročnino. `public/sw.js` (`push`,
+`notificationclick`). Deluje **samo v produkciji** (v dev se SW odjavi); na
+iPhonu samo z aplikacijo na začetnem zaslonu.
 
 ### `/` — domača stran (`src/app/(app)/page.tsx`)
 

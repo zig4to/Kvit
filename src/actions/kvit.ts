@@ -4,8 +4,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthUser } from "@/lib/supabase/auth";
-import { addMonths } from "@/lib/kvit/balance";
-import { parseAmount } from "@/lib/kvit/text";
+import { addMonths, monthLabel } from "@/lib/kvit/balance";
+import { formatEur, parseAmount } from "@/lib/kvit/text";
+import { notify } from "@/lib/push";
 import { firstName, getCarBalance } from "@/lib/data/kvit";
 import { openRecordDebts, pairKey, tripCost } from "@/lib/kvit/cars";
 import type { CostCategory, EntryKind, EntryProof, FuelType } from "@/lib/types/database.types";
@@ -43,6 +44,12 @@ async function ctx(): Promise<
 }
 
 type Ctx = Exclude<Awaited<ReturnType<typeof ctx>>, { error: string }>;
+
+// Imena članov z vlogo mama (prejemnice obvestil o poravnavi meseca in odplačilih).
+async function mamaNames(c: Ctx) {
+  const { data } = await c.supabase.from("kvit_members").select("display_name").eq("role", "mama");
+  return (data ?? []).map((m) => firstName(m.display_name));
+}
 
 function done(): KvitResult {
   revalidatePath("/", "layout");
@@ -230,6 +237,15 @@ export async function settleMonthAction(key: string, balance: number): Promise<K
       })
       .eq("id", id);
     if (error) return fail(undefined, "Shranjevanje ni uspelo.");
+    const me = await myFirstName(c);
+    await notify(c.supabase, await mamaNames(c), {
+      title: "Poravnava meseca",
+      body:
+        balance > 0.004
+          ? `${me} pravi, da ti je plačal ${formatEur(balance)} za ${monthLabel(key, false).toLowerCase()}. Potrdi?`
+          : `${me} prosi, da potrdiš poravnavo za ${monthLabel(key, false).toLowerCase()}.`,
+      tag: `mesec-${id}`,
+    });
     return done();
   }
   if (balance > 0) {
@@ -392,6 +408,14 @@ export async function saveDebtPaymentAction(input: {
         .from("kvit_debt_payments")
         .insert({ ...row, debt_id: input.debtId, created_by: c.userId });
   if (error) return fail(undefined, "Plačila ni bilo mogoče shraniti.");
+  if (!input.id) {
+    const me = await myFirstName(c);
+    await notify(c.supabase, await mamaNames(c), {
+      title: "Odplačilo dolga",
+      body: `${me} pravi, da ti je odplačal ${formatEur(row.amount)} od dolga. Potrdi?`,
+      tag: `dolg-${input.debtId}`,
+    });
+  }
   return done();
 }
 
@@ -539,6 +563,16 @@ export async function settleCarsAction(withName?: string): Promise<KvitResult> {
         }))
     );
     if (error) return fail(undefined, "Poravnava ni uspela.");
+    await Promise.all(
+      balance.owed
+        .filter((o) => o.from === me)
+        .map((o) =>
+          notify(c.supabase, [o.to], {
+            title: "Poravnava",
+            body: `${me} pravi, da ti je poravnal ${formatEur(o.amount)}. Potrdi?`,
+          })
+        )
+    );
   }
   return done();
 }
@@ -702,6 +736,12 @@ export async function recordPaymentAction(input: {
     .single();
   if (error || !data) return fail(undefined, "Shranjevanje ni uspelo.");
   if (status === "confirmed" && !(await closeIfCovered(c, data.id))) return fail(undefined, "Zapiranje dolga ni uspelo.");
+  if (status === "pending") {
+    await notify(c.supabase, [receiver], {
+      title: "Plačilo",
+      body: `${me} pravi, da ti je plačal ${formatEur(amount)}. Potrdi?`,
+    });
+  }
   return { ...done(), ids: [data.id] };
 }
 
@@ -863,6 +903,12 @@ export async function saveTripAction(input: TripInput): Promise<KvitResult> {
         .eq("created_by", c.userId)
     : await c.supabase.from("kvit_trips").insert({ ...row, household_id: c.householdId, created_by: c.userId });
   if (error) return fail(undefined, "Shranjevanje ni uspelo.");
+  if (!input.id) {
+    await notify(c.supabase, [me === input.driver ? owner : input.driver], {
+      title: "Potni strošek",
+      body: `${me} je vpisal potni strošek: ${km.toString().replace(".", ",")} km — ${formatEur(amount)}. Potrdi?`,
+    });
+  }
   return done();
 }
 
