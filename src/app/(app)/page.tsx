@@ -5,18 +5,17 @@ import { getAuthUser } from "@/lib/supabase/auth";
 import { firstName, getCarBalance, getDebts, getLedgers, getMembership } from "@/lib/data/kvit";
 import MamaDashboard from "@/components/kvit/MamaDashboard";
 import CarBalance from "@/components/kvit/CarBalance";
-import Reveal from "@/components/kvit/Reveal";
 import { monthKey, monthLabel } from "@/lib/kvit/balance";
 import { formatEur } from "@/lib/kvit/text";
 import { getFuelPrices } from "@/lib/data/fuel";
-import { IconBasket, IconCheck, IconChevronRight, IconEye, IconHandCoins, IconInfo } from "@/components/ui/icons";
+import { IconBasket, IconCheck, IconChevronRight, IconHandCoins, IconInfo } from "@/components/ui/icons";
 
 // Domača stran: vsak član vidi svoje kartice (podatki prijavljenega člana).
 // Nad karticami pas „Za potrditev“ (CarBalance part="requests": prošnje, ki čakajo name).
 // 0. Aktualno — kdo komu dolguje za skupne avte in stroške (moj pogled) → /aktualno (zgodovina);
 //    gumb „Dodaj strošek“ (ExpenseDialog)
 // 1. Lajf — stanje tekočega meseca (za doplačilo / dobropis / kvit) → /lajf
-// 2. Skupni dolg — preostanek dolga do mame in napredek odplačevanja → /dolg
+// 2. Skupni dolg — samo povezava na /dolg (zneskov na domači strani ni)
 export default async function HomePage() {
   const supabase = await createClient();
   const user = await getAuthUser(supabase);
@@ -114,18 +113,6 @@ export default async function HomePage() {
         ? { label: "Dobropis", tone: "text-emerald-600 dark:text-emerald-400" }
         : { label: "Kvit", tone: "text-emerald-600 dark:text-emerald-400" };
 
-  // Skupni dolg (vsi moji dolgovi skupaj)
-  const myDebts = debts.filter((d) => d.user_id === user.id);
-  const total = myDebts.reduce((a, d) => a + d.amount, 0);
-  const paid = myDebts.reduce((a, d) => a + d.paid, 0);
-  const remaining = Math.max(0, Math.round((total - paid) * 100) / 100);
-  const progress = total > 0 ? Math.min(100, (paid / total) * 100) : 0;
-  const pendingPaid = Math.round(myDebts.reduce((a, d) => a + d.pending, 0) * 100) / 100;
-  const lastPayment = myDebts
-    .flatMap((d) => d.payments)
-    .filter((p) => p.status === "confirmed")
-    .sort((a, b) => (a.day < b.day ? 1 : -1))[0];
-
   return (
     <div className="space-y-3">
       <CarBalance balance={balance0} part="requests" />
@@ -162,60 +149,11 @@ export default async function HomePage() {
         )}
       </Card>
 
-      <Card href="/dolg" icon={<IconHandCoins className="h-5 w-5" />} title="Skupni dolg" subtitle="Dolg do mame">
-        {myDebts.length === 0 ? (
-          <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">Dolg še ni vpisan.</p>
-        ) : (
-          <>
-            {/* Zneski so zamegljeni, dokler ne klikneš nanje (klik ne odpre /dolg). */}
-            <Reveal className="-mx-1 mt-2 flex items-end justify-between gap-2 px-1 py-1">
-              <div>
-                <p className="text-sm text-gray-500 dark:text-gray-400">{remaining > 0 ? "Preostanek" : "Odplačano"}</p>
-                <p
-                  className={clsx(
-                    "text-3xl font-bold tabular-nums",
-                    HIDDEN,
-                    remaining > 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"
-                  )}
-                >
-                  {formatEur(remaining > 0 ? remaining : total)}
-                </p>
-              </div>
-              <div className="text-right text-xs tabular-nums text-gray-500 dark:text-gray-400">
-                <p className={HIDDEN}>
-                  od {formatEur(total)}
-                  <br />
-                  odplačano {formatEur(paid)}
-                </p>
-                <p className="mt-1 hidden items-center justify-end gap-1 group-data-[shown=false]/reveal:flex">
-                  <IconEye className="h-4 w-4" /> Tapni za prikaz
-                </p>
-              </div>
-            </Reveal>
-            <div className="mt-3 h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
-              <div className="h-full rounded-full bg-emerald-500" style={{ width: `${progress}%` }} />
-            </div>
-            {lastPayment && (
-              <p className="mt-2 text-xs tabular-nums text-gray-500 dark:text-gray-400">
-                Zadnje odplačilo {formatEur(lastPayment.amount)} ·{" "}
-                {new Date(lastPayment.day + "T12:00:00").toLocaleDateString("sl-SI")}
-              </p>
-            )}
-            {pendingPaid > 0 && (
-              <p className="mt-2 text-xs font-medium tabular-nums text-amber-600 dark:text-amber-400">
-                Odplačilo {formatEur(pendingPaid)} čaka na mamino potrditev
-              </p>
-            )}
-          </>
-        )}
-      </Card>
+      {/* Skupni dolg: samo povezava, zneski so na /dolg (na domači strani se ne kažejo). */}
+      <Card href="/dolg" icon={<IconHandCoins className="h-5 w-5" />} title="Skupni dolg" subtitle="Dolg do mame" />
     </div>
   );
 }
-
-// Zamegljeno znotraj <Reveal>, dokler ga ne klikneš.
-const HIDDEN =
-  "transition-[filter] duration-200 group-data-[shown=false]/reveal:select-none group-data-[shown=false]/reveal:blur-sm";
 
 // Kartica: privzeto je cela povezava; z whole={false} (gumbi v vsebini) je
 // povezava samo glava.
@@ -235,7 +173,7 @@ function Card({
   icon: React.ReactNode;
   title: string;
   subtitle: string;
-  children: React.ReactNode;
+  children?: React.ReactNode;
 }) {
   const box = clsx(
     "block rounded-xl border bg-white p-4 transition dark:bg-gray-900",

@@ -213,11 +213,10 @@ Sin vidi svoje kartice (`Card`; cela kartica je povezava, razen
    sinovega Skupnega dolga in ne pride pod Aktualno.
 2. **Lajf** — stanje tekočega meseca (Za doplačilo / Dobropis / Kvit,
    razčlenitev) → `/lajf`.
-3. **Skupni dolg** — preostanek, odplačano, vrstica napredka, zadnje
-   odplačilo → `/dolg`. Zneski so **zamegljeni**, dokler ne klikneš nanje
-   (`Reveal`, `blur-sm`, klik ne sproži povezave; ob vsakem nalaganju spet
-   skriti). Enako na `/dolg` (`DebtView`: cela kartica dolga je `Reveal`,
-   gumba svinčnik in Odplačilo kličeta `stopPropagation`; „Skupaj še“).
+3. **Skupni dolg** — samo glava („Dolg do mame“, puščica) kot povezava na
+   `/dolg`; zneskov na domači strani ni. Na `/dolg` so zamegljeni, dokler ne
+   klikneš nanje (`DebtView`: cela kartica dolga je `Reveal`, gumba svinčnik in
+   Odplačilo kličeta `stopPropagation`; „Skupaj še“).
 
 Mama vidi `MamaDashboard`: **Aktualno** (`CarBalance` iz maminega pogleda,
 z obema gumboma), **Za potrditev** (prošnje „Nejc pravi, da ti je plačal
