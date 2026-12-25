@@ -230,29 +230,6 @@ export default function MonthView({
         defaultMonth={row.key}
       />
 
-      {/* Preklop med sinovoma: svoj mesec urejaš, bratovega samo gledaš (mama oba samo gleda). */}
-      {people.length > 1 && (
-        <div
-          className="grid gap-1 rounded-lg bg-gray-100 p-1 dark:bg-gray-800"
-          style={{ gridTemplateColumns: `repeat(${people.length}, minmax(0, 1fr))` }}
-        >
-          {people.map((p) => (
-            <Link
-              key={p.userId}
-              href={href(row.key, p.userId)}
-              className={clsx(
-                "truncate rounded-md py-1.5 text-center text-sm font-medium",
-                p.userId === personId
-                  ? "bg-white text-gray-900 shadow-sm dark:bg-gray-900 dark:text-gray-100"
-                  : "text-gray-500 dark:text-gray-400"
-              )}
-            >
-              {p.name}
-              {p.isMe && <span className="font-normal text-gray-400"> (jaz)</span>}
-            </Link>
-          ))}
-        </div>
-      )}
 
       <div className="flex items-center justify-between gap-2">
         {prevKey ? (
@@ -282,6 +259,30 @@ export default function MonthView({
           <span className="w-9" />
         )}
       </div>
+
+      {/* Preklop med sinovoma: svoj mesec urejaš, bratovega samo gledaš (mama oba samo gleda). */}
+      {people.length > 1 && (
+        <div
+          className="grid gap-1 rounded-lg bg-gray-100 p-1 dark:bg-gray-800"
+          style={{ gridTemplateColumns: `repeat(${people.length}, minmax(0, 1fr))` }}
+        >
+          {people.map((p) => (
+            <Link
+              key={p.userId}
+              href={href(row.key, p.userId)}
+              className={clsx(
+                "truncate rounded-md py-1.5 text-center text-sm font-medium",
+                p.userId === personId
+                  ? "bg-white text-gray-900 shadow-sm dark:bg-gray-900 dark:text-gray-100"
+                  : "text-gray-500 dark:text-gray-400"
+              )}
+            >
+              {p.name}
+              {p.isMe && <span className="font-normal text-gray-400"> (jaz)</span>}
+            </Link>
+          ))}
+        </div>
+      )}
 
       {confirmAddPrev && (
         <div className="space-y-2 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">

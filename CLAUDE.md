@@ -255,7 +255,7 @@ ostane odprta postavka.
 prvega sina, samo branje). Zamenjava osebe (zavihki sinov, „(jaz)“ prvi; tudi
 sin vidi bratov mesec, samo branje), ‹ › med meseci. Vrstni red: pod gumbom
 „Vnesi mesečne stroške“ zložen gumb **Stroški gospodinjstva** (razčlenitev
-meseca in graf, v glavi delež na osebo), zavihki sinov, mesec, kartica „Za
+meseca in graf, v glavi delež na osebo), mesec, pod njim zavihka sinov, kartica „Za
 doplačilo“ / „Dobropis“ / „Kvit“ z razčlenitvijo („Stroški gospodinjstva (÷ 3)“,
 ni ročno nastavljivo) in v njej poravnava (z mamo glavni gumb „Plačal sem mami
 X €“), hitra gumba **+ Nakup** / **+ Plačilo mami**, opomba meseca, vnosi.
