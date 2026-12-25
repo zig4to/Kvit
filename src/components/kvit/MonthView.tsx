@@ -128,11 +128,9 @@ export default function MonthView({
       <details className="group overflow-hidden rounded-xl border border-gray-200 bg-white text-sm text-gray-800 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-200">
         <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-gray-800/60 [&::-webkit-details-marker]:hidden">
           <IconChart className="h-5 w-5 shrink-0 text-violet-600 dark:text-violet-300" />
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold text-gray-900 dark:text-gray-100">
-              Stroški gospodinjstva · {monthLabel(row.key, false).toLowerCase()}
-            </span>
-            <span className="block text-xs text-gray-500 dark:text-gray-400">Delež na osebo gre v Za doplačilo</span>
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-gray-900 dark:text-gray-100">
+            Stroški gospodinjstva
+            <span className="font-normal text-gray-500 dark:text-gray-400"> · {monthLabel(row.key, false).toLowerCase()}</span>
           </span>
           <span className="flex shrink-0 items-center gap-2">
             <span className="text-right">
