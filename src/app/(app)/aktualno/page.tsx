@@ -7,16 +7,26 @@ import { dative, pairKey, recordDebts, type Debt } from "@/lib/kvit/cars";
 import { monthLabel } from "@/lib/kvit/balance";
 import { formatEur, kmText } from "@/lib/kvit/text";
 import AktualnoLog from "@/components/kvit/AktualnoLog";
-import { IconArrowLeft, IconCar, IconCheck, IconHandCoins, IconPlus, IconWrench } from "@/components/ui/icons";
+import {
+  IconArrowLeft,
+  IconCar,
+  IconCheck,
+  IconChevronDown,
+  IconHandCoins,
+  IconPlus,
+  IconWrench,
+} from "@/components/ui/icons";
 
 // Zgodovina Aktualno (klik na glavo kartice): vse transakcije med prijavljenim
 // in vsako od drugih oseb — skupni stroški, vnosi skupnih avtov, potni stroški
 // in plačila (poravnave). ?oseba=<ime> omeji na eno osebo, ?n= koliko vrstic,
-// ?pogled=spremembe → dnevnik sprememb (AktualnoLog, 0023).
+// ?pogled=spremembe → dnevnik sprememb (AktualnoLog, 0023). Potrjena poravnava
+// je zložljiv skupek: plačilo + vnosi, ki jih je pokrilo (record_ids).
 
 type Kind = "strosek" | "avto" | "pot" | "placilo";
 type Item = {
   id: string;
+  base: string; // id vrstice v bazi (za record_ids poravnave)
   day: string;
   kind: Kind;
   text: string;
@@ -25,6 +35,8 @@ type Item = {
   mine: number; // + meni dolguje / dobil sem, − dolgujem / plačal sem
   status: "odprto" | "poravnano" | "caka" | "zavrnjeno" | "od-dolga";
 };
+type Group = { id: string; day: string; other: string; pay: Item; items: Item[] };
+type Row = { group: Group; day: string; other: string } | { item: Item; day: string; other: string };
 
 const PAGE = 40;
 const CARD = "rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900";
@@ -88,6 +100,7 @@ export default async function AktualnoPage({
       if (mine === 0) continue;
       items.push({
         id: `${r.id}-${other}`,
+        base: r.id,
         day: r.day ?? r.created_at.slice(0, 10),
         kind: "avto",
         text: r.description.trim() || "Strošek avta",
@@ -106,6 +119,7 @@ export default async function AktualnoPage({
     const share = Number(e.share);
     items.push({
       id: e.id,
+      base: e.id,
       day: e.day,
       kind: "strosek",
       text: e.label.trim() || "Strošek",
@@ -123,6 +137,7 @@ export default async function AktualnoPage({
     const amount = Number(t.amount);
     items.push({
       id: t.id,
+      base: t.id,
       day: t.day,
       kind: "pot",
       text: `Potni strošek · ${kmText(Number(t.km))} km`,
@@ -142,13 +157,17 @@ export default async function AktualnoPage({
     });
   }
 
-  // Plačila (poravnave): dolžnik je plačal upniku.
+  // Plačila (poravnave): dolžnik je plačal upniku. Potrjena poravnava pobere
+  // svoje vnose (istega para) v skupek.
+  const groups: Group[] = [];
+  const grouped = new Set<string>();
   for (const s of settlements ?? []) {
     const other = s.from_name === me ? s.to_name : s.to_name === me ? s.from_name : null;
     if (!other) continue;
     const amount = Number(s.amount);
-    items.push({
+    const pay: Item = {
       id: s.id,
+      base: s.id,
       day: (s.resolved_at ?? s.created_at).slice(0, 10),
       kind: "placilo",
       text: s.from_name === me ? `Plačal si ${dative(other)}` : `${other} ti je plačal`,
@@ -157,17 +176,28 @@ export default async function AktualnoPage({
       // Plačilo izravna dolg: kdor je plačal, je na boljšem.
       mine: s.from_name === me ? amount : -amount,
       status: s.status === "pending" ? "caka" : "poravnano",
-    });
+    };
+    const ids = new Set(s.record_ids);
+    const covered =
+      s.status === "confirmed" ? items.filter((i) => i.other === other && ids.has(i.base) && !grouped.has(i.id)) : [];
+    if (covered.length === 0) {
+      items.push(pay);
+      continue;
+    }
+    covered.forEach((i) => grouped.add(i.id));
+    groups.push({ id: s.id, day: pay.day, other, pay, items: covered.sort(byDayDesc) });
   }
 
-  const shown = items
-    .filter((i) => !person || i.other === person)
-    .sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
+  const rows: Row[] = [
+    ...items.filter((i) => !grouped.has(i.id)).map((item) => ({ item, day: item.day, other: item.other })),
+    ...groups.map((group) => ({ group, day: group.day, other: group.other })),
+  ];
+  const shown = rows.filter((r) => !person || r.other === person).sort(byDayDesc);
   const page = shown.slice(0, limit);
-  const months = new Map<string, Item[]>();
-  for (const i of page) {
-    const k = i.day.slice(0, 7);
-    months.set(k, [...(months.get(k) ?? []), i]);
+  const months = new Map<string, Row[]>();
+  for (const r of page) {
+    const k = r.day.slice(0, 7);
+    months.set(k, [...(months.get(k) ?? []), r]);
   }
 
   const log = params.pogled === "spremembe";
@@ -254,37 +284,13 @@ export default async function AktualnoPage({
           <section key={k} className={CARD}>
             <p className="border-b border-gray-100 px-4 py-2.5 font-semibold dark:border-gray-800">{monthLabel(k)}</p>
             <ul className="divide-y divide-gray-100 dark:divide-gray-800">
-              {list.map((i) => (
-                <li key={i.id} className="flex items-start gap-3 px-4 py-2.5">
-                  <span className="mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-rose-100 text-rose-600 dark:bg-rose-950 dark:text-rose-400">
-                    <KindIcon kind={i.kind} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium" title={i.text}>
-                      {i.text}
-                    </p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      {fmtDay(i.day)} · {person ? "" : `${i.other} · `}
-                      {i.detail}
-                    </p>
-                  </div>
-                  <div className="flex-shrink-0 text-right">
-                    <p
-                      className={clsx(
-                        "text-sm font-semibold tabular-nums",
-                        i.status === "zavrnjeno"
-                          ? "text-gray-400 line-through"
-                          : i.mine > 0
-                            ? "text-emerald-600 dark:text-emerald-400"
-                            : "text-rose-600 dark:text-rose-400"
-                      )}
-                    >
-                      {signed(i.mine)}
-                    </p>
-                    <Status status={i.status} />
-                  </div>
-                </li>
-              ))}
+              {list.map((r) =>
+                "group" in r ? (
+                  <GroupRow key={r.group.id} group={r.group} showOther={!person} />
+                ) : (
+                  <ItemRow key={r.item.id} item={r.item} showOther={!person} />
+                )
+              )}
             </ul>
           </section>
         ))
@@ -301,6 +307,91 @@ export default async function AktualnoPage({
         </Link>
       )}
     </div>
+  );
+}
+
+const byDayDesc = (a: { day: string }, b: { day: string }) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0);
+
+function ItemBody({ item: i, showOther }: { item: Item; showOther: boolean }) {
+  return (
+    <>
+      <span className="mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-rose-100 text-rose-600 dark:bg-rose-950 dark:text-rose-400">
+        <KindIcon kind={i.kind} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium" title={i.text}>
+          {i.text}
+        </p>
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          {fmtDay(i.day)} · {showOther ? `${i.other} · ` : ""}
+          {i.detail}
+        </p>
+      </div>
+      <div className="flex-shrink-0 text-right">
+        <Amount n={i.mine} struck={i.status === "zavrnjeno"} />
+        <Status status={i.status} />
+      </div>
+    </>
+  );
+}
+
+function ItemRow({ item, showOther }: { item: Item; showOther: boolean }) {
+  return (
+    <li className="flex items-start gap-3 px-4 py-2.5">
+      <ItemBody item={item} showOther={showOther} />
+    </li>
+  );
+}
+
+// Poravnava kot skupek: glava = plačilo, odprto = vnosi, ki jih je pokrila.
+function GroupRow({ group: g, showOther }: { group: Group; showOther: boolean }) {
+  const sum = round2(g.items.reduce((a, i) => a + i.mine, 0));
+  const rest = round2(sum + g.pay.mine);
+  const n = g.items.length;
+  return (
+    <li>
+      <details className="group">
+        <summary className="flex cursor-pointer list-none items-start gap-3 px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-gray-800/60 [&::-webkit-details-marker]:hidden">
+          <ItemBody
+            item={{ ...g.pay, detail: `poravnava · ${n} ${n === 1 ? "postavka" : n === 2 ? "postavki" : n < 5 ? "postavke" : "postavk"}` }}
+            showOther={showOther}
+          />
+          <IconChevronDown className="mt-1.5 h-4 w-4 shrink-0 -rotate-90 text-gray-400 transition-transform group-open:rotate-0" />
+        </summary>
+        <ul className="divide-y divide-gray-100 border-t border-gray-100 bg-gray-50/60 pl-6 dark:divide-gray-800 dark:border-gray-800 dark:bg-gray-800/30">
+          {g.items.map((i) => (
+            <ItemRow key={i.id} item={i} showOther={false} />
+          ))}
+          <li className="flex items-center justify-between px-4 py-2 text-xs text-gray-500 dark:text-gray-400">
+            <span>Postavke skupaj</span>
+            <Amount n={sum} />
+          </li>
+          {rest !== 0 && (
+            <li className="flex items-center justify-between px-4 py-2 text-xs text-gray-500 dark:text-gray-400">
+              <span>Razlika po plačilu</span>
+              <Amount n={rest} />
+            </li>
+          )}
+        </ul>
+      </details>
+    </li>
+  );
+}
+
+function Amount({ n, struck }: { n: number; struck?: boolean }) {
+  return (
+    <p
+      className={clsx(
+        "text-sm font-semibold tabular-nums",
+        struck
+          ? "text-gray-400 line-through"
+          : n > 0
+            ? "text-emerald-600 dark:text-emerald-400"
+            : "text-rose-600 dark:text-rose-400"
+      )}
+    >
+      {signed(n)}
+    </p>
   );
 }
 
