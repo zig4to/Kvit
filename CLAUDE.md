@@ -89,6 +89,7 @@ v številke.
 | `0023_aktualno_log` | `kvit_aktualno_log` — dnevnik sprememb Aktualno (`source` `strosek`/`avto`/`pot`/`placilo`, `action` `dodano`/`urejeno`/`izbrisano`/`potrjeno`/`zavrnjeno`/`poravnano`/`odprto`, `people` = vpleteni imena, `old`/`new` = cela vrstica jsonb (+ `car`), `actor`); en sprožilec `kvit_aktualno_log_row` na `kvit_shared_expenses`, `kvit_car_records` (samo s ceno in ≥ 2 vpletenima), `kvit_trips`, `kvit_car_settlements`; RLS samo branje; obstoječi vnosi kot „dodano“. Prikaz: `/aktualno?pogled=spremembe` (`AktualnoLog`, filter `people @> {jaz[, oseba]}`) |
 | `0024_routes` | `kvit_routes` (`from_place`, `to_place`, `km > 0`) — znane relacije za potni strošek (`TripDialog` → `Routes`, `saveRouteAction` / `deleteRouteAction`); RLS `for all` prek gospodinjstva; začetne Dom – Ljubljana 60, Dom – Škofja Loka 16, Dom – Selca 40 |
 | `0025_other_costs` | `kvit_other_costs` (`label`, `amount > 0`, `month` = 1. dan, `months` 1 = enkratno / 12 = ÷ 12 od `month` naprej, `note`) — nepogosti stroški (npr. dimnikar); majhen „+“ desno od zavihka Ogrevanje na `/lajf` (`OtherCostDialog`); v obračunu vrstica **Ostalo** pod RTV, zložljiva, klik na postavko jo uredi/izbriše; `otherForMonth` v `src/lib/kvit/other.ts` (brez importov, zadnji mesec dobi ostanek); šteje v vsoto ÷ 3; RLS `for all`, realtime |
+| `0027_payments` | `kvit_shared_expenses.payment`, `status` `pending`/`confirmed`/`rejected` (obstoječi `confirmed`), `resolved_at`; `kvit_car_settlements.payment_id` — plačila med člani (Zapiši plačilo, glej Poravnava) |
 | `0026_cost_receipts` | bucket `kvit-stroski` (slike + PDF); `kvit_cost_receipts` (`category` telekom/elektrika/hrana/komunala, `month`, `path`; več na mesec) — gumb s kamero v vsaki vrstici meseca na zavihkih kategorij (`CostMonths`, sličice pod mesecem, klik = ogled/brisanje); `receipt_path` na `kvit_other_costs` in `kvit_heating_periods` (polje Račun v obrazcu). Komponente v `src/components/kvit/Receipt.tsx`: `SourceButtons` (Kamera / Galerija / Datoteke — tudi v `EntryDialog`, tam brez PDF), `ReceiptButton`, `ReceiptThumb`, `ReceiptViewer`, `useReceiptUpload` (naloži takoj, ob preklicu pobriše); `uploadCostReceipt` v `car-photo.ts` dobi gospodinjstvo prek RPC `kvit_my_household`; akcije `addCostReceiptAction` / `deleteCostReceiptAction`, shranjevanje/brisanje Ostalo in polnitve pobriše star račun |
 
 **RLS:** `kvit_my_household()` (security definer). Vsi člani berejo vse v
@@ -163,20 +164,27 @@ userId, householdId; vsaka konča z `done()` = `revalidatePath("/", "layout")`).
 Obrazci Avti/Dolg uporabljajo `FormParts.tsx` (`useSubmit`, `FormButtons`).
 Ikone so Lucide-slog v `src/components/ui/icons.tsx` (brez emojijev).
 
-**Zgornja vrstica** (`src/app/(app)/layout.tsx`): logo Kvit → `/`; glavni
-zavihki **Domov** (hiška), **Lajf** (košarica), **Dolg**, **Avti** — na
-sredini vrstice (tudi na telefonu); desno Nastavitve (zobnik).
-Zgodovina je povezava na vrhu strani Nastavitve (`Settings.tsx`).
-Uporabnik brez gospodinjstva vidi `Onboarding`.
+**Ogrodje** (`src/app/(app)/layout.tsx`, `h-dvh`): zgoraj logo Kvit → `/`,
+desno Zgodovina (ura) in Nastavitve (zobnik); spodaj `BottomNav` z zavihki
+**Domov**, **Lajf**, **Dolg**, **Avti** (aktivni obarvan, `usePathname`;
+rdeča pika na Domov, ko `countMyPending` v `kvit.ts` > 0 — prošnje, ki
+čakajo name). `Toaster` (`src/components/ui/Toaster.tsx`, `toast(text, undo?)`)
+pokaže obvestilo nad spodnjo vrstico, po želji z **Razveljavi**
+(`useSubmit`.run(action, onOk); akcije ob vstavljanju vrnejo `ids`).
+`Modal` na telefonu zdrsne od spodaj. Uporabnik brez gospodinjstva vidi `Onboarding`.
 
 ### `/` — domača stran (`src/app/(app)/page.tsx`)
 
+Nad karticami pas **Za potrditev · N** (`CarBalance part="requests"`):
+potni stroški, poravnave in plačila drugih, ki čakajo name (Zavrni / Potrdi);
+kartica Aktualno je `part="main"`, mama ima `part="all"`.
 Sin vidi svoje kartice (`Card`; cela kartica je povezava, razen
 `whole={false}`, kjer je povezava samo glava, ker so v vsebini gumbi):
 1. **Aktualno** → `CarBalance` — samo dolgovi med mano in vsako drugo osebo
    (stroški med drugima dvema se ne kažejo); **ena zložljiva vrstica na
-   osebo** („Nejc ti dolguje X €“), ki odpre svoj Račun (samo dolgovi tega
-   para) in svoj Poravnaj (`settleCarsAction(withName)`). Prej
+   osebo** („Nejc ti dolguje X €“ · N odprtih postavk), ki odpre svoj Račun
+   (samo dolgovi tega para), **Zapiši plačilo** (`PaymentDialog`, `0027`) in
+   **Poravnaj vse** (`settleCarsAction(withName)`). Prej
    (skupni stroški avtov iz mojega pogleda:
    rdeče „Nejcu dolguješ X €“ / zeleno „Žiga ti dolguje X €“ z rožnato
    puščico desno; pod črto, privzeto zloženo (`<details>`, `collapsible`),
@@ -231,15 +239,28 @@ rumeno „Plačal si Nejcu … — čaka na potrditev“ (Prekliči), upnik zele
 (samo `to_name`) označi te vnose `settled`. Če „Poravnaj“ klikne upnik, se
 poravna takoj. Prikazano samo na domači strani (na `/avti` ne).
 
+**Zapiši plačilo** (`0027`, `recordPaymentAction`): delno ali celo plačilo
+med parom, shranjeno kot `kvit_shared_expenses` s `payment = true`
+(`paid_by` je plačal `owed_by` `share`). Zapiše plačnik → `pending`, prejemnik
+potrdi/zavrne (`confirmPaymentAction` / `rejectPaymentAction`, plačnik
+prekliče = izbris); zapiše prejemnik → `confirmed`. Samo `confirmed` šteje v
+`getCarBalance` (`payments` = čakajoča). `closeIfCovered`: potrjeno
+plačilo, ki pokrije ves plačnikov dolg do prejemnika, zapre vse odprte
+postavke para — poravnava `confirmed` z `payment_id` (v zgodovini glava
+skupka), preplačilo ostane odprto kot plačilo „Preplačilo“. Delno plačilo
+ostane odprta postavka.
+
 ### `/lajf` — mesečni obračun (`MonthView`)
 
 `?oseba=<user_id>&mesec=YYYY-MM`, privzeto jaz in tekoči mesec (mama privzeto
 prvega sina, samo branje). Zamenjava osebe (zavihki sinov, „(jaz)“ prvi; tudi
-sin vidi bratov mesec, samo branje), ‹ › med meseci, kartica „Za
-doplačilo“ / „Dobropis“ / „Kvit“ z razčlenitvijo („Stroški gospodinjstva (÷ 3)“, ni ročno nastavljivo),
-opomba meseca, vnosi. Plavajoči gumb „Dodaj“ → `EntryDialog` (znesek, vrsta,
-opis s predlogi, dokazilo, dan, **slika računa**). Klik na vnos ga uredi ali
-izbriše.
+sin vidi bratov mesec, samo branje), ‹ › med meseci. Vrstni red: kartica „Za
+doplačilo“ / „Dobropis“ / „Kvit“ z razčlenitvijo („Stroški gospodinjstva (÷ 3)“,
+ni ročno nastavljivo) in v njej poravnava (z mamo glavni gumb „Plačal sem mami
+X €“), hitra gumba **+ Nakup** / **+ Plačilo mami**, opomba meseca, vnosi,
+zložena kartica stroškov gospodinjstva z grafom na dnu. Plavajoči **+** in
+hitra gumba → `EntryDialog` (`defaultKind`; znesek, vrsta, opis s predlogi,
+dokazilo, dan, **slika računa**). Klik na vnos ga uredi ali izbriše.
 
 **Slika računa** (`0011`): „Slikaj račun“ → `uploadReceipt`
 (`src/lib/kvit/car-photo.ts`, pomanjša na 2000 px) naloži takoj ob izbiri iz
