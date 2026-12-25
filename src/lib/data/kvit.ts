@@ -207,6 +207,7 @@ export type CarReason = {
   owedBy?: string; // samo strošek
   expense?: KvitSharedExpense; // samo strošek — za urejanje
   trip?: KvitTrip; // samo potni strošek
+  payment?: boolean; // 0027: plačilo med člani (paidBy je plačal owedBy)
   day: string; // datum vnosa (za razvrstitev, najnovejši zgoraj)
   at: string; // za razvrstitev znotraj istega dne
   debts: Debt[]; // kdo komu dolguje zaradi tega vnosa (za poravnavo po parih)
@@ -219,6 +220,8 @@ export type CarBalance = {
   pending: (KvitCarSettlement & { reasons: CarReason[] })[];
   // Potni stroški, ki čakajo na potrditev druge strani (0020).
   trips: (KvitTrip & { car: string; mine: boolean })[];
+  // Plačila med člani, ki čakajo na potrditev prejemnika (0027); mine = zapisal sem jaz.
+  payments: (KvitSharedExpense & { mine: boolean })[];
 };
 
 // Kdo komu dolguje za skupne avte in skupne stroške (Dodaj strošek). Vnosi iz
@@ -249,7 +252,8 @@ export async function getCarBalance(supabase: Supa, myName: string, myUserId?: s
   const open = (records ?? [])
     .filter((r) => shared.has(r.car_id) && Number(r.price) > 0 && r.paid_by.trim())
     .map((r) => ({ ...r, price: Number(r.price) }));
-  const openExp = (expenses ?? []).map((e) => ({ ...num(e), share: Number(e.share) }));
+  const expRows = (expenses ?? []).map((e) => ({ ...num(e), share: Number(e.share) }));
+  const openExp = expRows.filter((e) => e.status === "confirmed");
   const toReason = (r: (typeof open)[number]): CarReason => {
     const car = shared.get(r.car_id)!;
     return {
@@ -276,6 +280,7 @@ export async function getCarBalance(supabase: Supa, myName: string, myUserId?: s
     day: e.day,
     at: e.created_at,
     expense: e,
+    payment: e.payment,
     debts: [{ from: e.owed_by, to: e.paid_by, amount: e.share }],
   });
   const tripReason = (t: (typeof openTrips)[number]): CarReason => ({
@@ -321,6 +326,40 @@ export async function getCarBalance(supabase: Supa, myName: string, myUserId?: s
     trips: allTrips
       .filter((t) => t.status === "pending" && (t.driver_name === myName || t.to_name === myName))
       .map((t) => ({ ...t, mine: !!myUserId && t.created_by === myUserId })),
+    payments: expRows
+      .filter((e) => e.payment && e.status === "pending" && (e.paid_by === myName || e.owed_by === myName))
+      .map((e) => ({ ...e, mine: !!myUserId && e.created_by === myUserId })),
   };
+}
+
+// Koliko stvari čaka, da jih potrdim jaz (pika na zavihku Domov): potni
+// stroški in plačila, ki jih je vnesel nekdo drug, poravnave na moje ime; mama
+// še poravnave mesecev in odplačila dolga.
+export async function countMyPending(supabase: Supa, myName: string, userId: string, isMama: boolean) {
+  const heads = { count: "exact" as const, head: true };
+  const queries = [
+    supabase
+      .from("kvit_trips")
+      .select("id", heads)
+      .eq("status", "pending")
+      .neq("created_by", userId)
+      .or(`driver_name.eq.${myName},to_name.eq.${myName}`),
+    supabase.from("kvit_car_settlements").select("id", heads).eq("status", "pending").eq("to_name", myName),
+    supabase
+      .from("kvit_shared_expenses")
+      .select("id", heads)
+      .eq("payment", true)
+      .eq("status", "pending")
+      .eq("owed_by", myName)
+      .neq("created_by", userId),
+    ...(isMama
+      ? [
+          supabase.from("kvit_months").select("id", heads).eq("settled", false).not("settle_requested_at", "is", null),
+          supabase.from("kvit_debt_payments").select("id", heads).eq("status", "pending"),
+        ]
+      : []),
+  ];
+  const res = await Promise.all(queries);
+  return res.reduce((a, r) => a + (r.count ?? 0), 0);
 }
 

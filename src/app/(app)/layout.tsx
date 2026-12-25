@@ -1,28 +1,21 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthUser } from "@/lib/supabase/auth";
-import { getMembership } from "@/lib/data/kvit";
+import { countMyPending, firstName, getMembership } from "@/lib/data/kvit";
 import SsoHashCleanup from "@/components/auth/SsoHashCleanup";
 import Onboarding from "@/components/kvit/Onboarding";
 import RememberHousehold from "@/components/kvit/RememberHousehold";
-import { IconBasket, IconCar, IconHandCoins, IconHome, IconHandshake, IconSettings } from "@/components/ui/icons";
+import BottomNav from "@/components/kvit/BottomNav";
+import Toaster from "@/components/ui/Toaster";
+import { IconHandshake, IconHistory, IconSettings } from "@/components/ui/icons";
 
-const TABS = [
-  { href: "/", label: "Domov", Icon: IconHome },
-  { href: "/lajf", label: "Lajf", Icon: IconBasket },
-  { href: "/dolg", label: "Dolg", Icon: IconHandCoins },
-  { href: "/avti", label: "Avti", Icon: IconCar },
-];
+const ICON_BTN =
+  "flex h-11 w-11 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200";
 
-const HOVER =
-  "rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200";
-// Na telefonu: ikona nad majhnim napisom (ozko); na računalniku: ikona in napis v vrsti.
-const TAB = `flex w-12 flex-col items-center gap-1 px-1 py-1.5 font-medium sm:w-auto sm:flex-row sm:gap-1.5 sm:p-2 ${HOVER}`;
-const ICON_BTN = `flex items-center gap-1.5 p-2 text-sm font-medium ${HOVER}`;
-
-// Ogrodje aplikacije Kvit: zgornja vrstica (logo → domov, domov, lajf, dolg, avti, nastavitve — zgodovina je v nastavitvah), pod
-// njo drseča vsebina. Uporabnik brez gospodinjstva namesto vsebine vidi
-// Onboarding (ustvari gospodinjstvo / pridruži se s kodo).
+// Ogrodje aplikacije Kvit: zgornja vrstica (logo → domov, zgodovina,
+// nastavitve), drseča vsebina in spodnja vrstica z glavnimi zavihki
+// (BottomNav; pika na Domov, ko te nekaj čaka — countMyPending). Uporabnik
+// brez gospodinjstva namesto vsebine vidi Onboarding.
 export default async function AppLayout({
   children,
 }: {
@@ -31,9 +24,18 @@ export default async function AppLayout({
   const supabase = await createClient();
   const user = await getAuthUser(supabase);
   const membership = user ? await getMembership(supabase, user.id) : null;
+  const pending =
+    membership && user
+      ? await countMyPending(
+          supabase,
+          firstName(membership.member.display_name),
+          user.id,
+          membership.member.role === "mama"
+        )
+      : 0;
 
   return (
-    <div className="flex h-screen w-full flex-col">
+    <div className="flex h-dvh w-full flex-col">
       <SsoHashCleanup />
       {membership && (
         <RememberHousehold
@@ -43,36 +45,31 @@ export default async function AppLayout({
           role={membership.member.role === "mama" ? "mama" : "sin"}
         />
       )}
-      <header className="relative flex min-h-12 items-center justify-between gap-1 border-b border-gray-200 bg-white px-2 dark:border-gray-800 dark:bg-gray-900 sm:gap-2 sm:px-3">
-        <Link
-          href="/"
-          className="flex shrink-0 flex-col items-center gap-1 px-1 py-1.5 font-semibold text-rose-600 dark:text-rose-400 sm:flex-row sm:gap-2 sm:p-1"
-        >
-          <IconHandshake className="h-5 w-5" />
-          <span className="text-[10px] leading-none sm:text-base">Kvit</span>
-        </Link>
-        {membership && (
-          <nav className="flex min-w-0 items-center gap-0.5 sm:gap-1">
-            {/* Glavni zavihki na sredini vrstice: na telefonu ikona z napisom pod njo, na računalniku v vrsti. */}
-            <div className="absolute left-1/2 flex -translate-x-1/2 items-center gap-0.5 sm:gap-1">
-              {TABS.map(({ href, label, Icon }) => (
-                <Link key={href} href={href} className={TAB}>
-                  <Icon className="h-5 w-5" />
-                  <span className="text-[10px] leading-none sm:text-sm">{label}</span>
-                </Link>
-              ))}
-            </div>
-            <Link href="/nastavitve" aria-label="Nastavitve" className={ICON_BTN}>
-              <IconSettings className="h-5 w-5" />
-            </Link>
-          </nav>
-        )}
+      <header className="shrink-0 border-b border-gray-200 bg-white pt-[env(safe-area-inset-top)] dark:border-gray-800 dark:bg-gray-900">
+        <div className="mx-auto flex h-13 max-w-xl items-center justify-between px-3">
+          <Link href="/" className="flex items-center gap-2 p-1 font-semibold text-rose-600 dark:text-rose-400">
+            <IconHandshake className="h-5 w-5" />
+            <span>Kvit</span>
+          </Link>
+          {membership && (
+            <nav className="flex items-center">
+              <Link href="/zgodovina" aria-label="Zgodovina" title="Zgodovina" className={ICON_BTN}>
+                <IconHistory className="h-5 w-5" />
+              </Link>
+              <Link href="/nastavitve" aria-label="Nastavitve" title="Nastavitve" className={ICON_BTN}>
+                <IconSettings className="h-5 w-5" />
+              </Link>
+            </nav>
+          )}
+        </div>
       </header>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <main className="mx-auto w-full max-w-xl px-4 py-5">
           {membership ? children : <Onboarding email={user?.email ?? null} />}
         </main>
       </div>
+      {membership && <BottomNav alert={pending > 0} />}
+      <Toaster />
     </div>
   );
 }

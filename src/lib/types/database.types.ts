@@ -149,6 +149,7 @@ export type KvitCarSettlement = {
   created_at: string;
   resolved_by: string | null;
   resolved_at: string | null;
+  payment_id: string | null; // 0027: plačilo, ki je zaprlo ves dolg para (glava skupka)
 };
 
 // Skupni strošek izven avtov (0012): paid_by plačal amount, owed_by dolguje share.
@@ -163,6 +164,11 @@ export type KvitSharedExpense = {
   extra_people: number; // 0015: še oseb izven Kvita pri delitvi „Enako“
   day: string;
   settled: boolean;
+  // 0027: plačilo med člani (paid_by je plačal owed_by share); pending, dokler
+  // prejemnik ne potrdi, samo confirmed šteje v stanje.
+  payment: boolean;
+  status: "pending" | "confirmed" | "rejected";
+  resolved_at: string | null;
   created_by: string | null;
   created_at: string;
 };
