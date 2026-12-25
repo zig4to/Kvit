@@ -267,9 +267,15 @@ export default async function AktualnoHistory({
       ) : page.length === 0 ? (
         <div className={clsx(CARD, "p-5 text-center text-sm text-gray-500 dark:text-gray-400")}>Ni transakcij.</div>
       ) : (
-        [...months].map(([k, list]) => (
-          <section key={k} className={CARD}>
-            <p className="border-b border-gray-100 px-4 py-2.5 font-semibold dark:border-gray-800">{monthLabel(k)}</p>
+        // Meseci zložljivi, odprt najnovejši (group/mesec, da se ne tepe z
+        // group-open skupka poravnave v GroupRow).
+        [...months].map(([k, list], idx) => (
+          <details key={k} open={idx === 0} className={clsx(CARD, "group/mesec overflow-hidden")}>
+            <summary className="flex cursor-pointer list-none items-center gap-2 border-gray-100 px-4 py-2.5 font-semibold hover:bg-gray-50 group-open/mesec:border-b dark:border-gray-800 dark:hover:bg-gray-800/60 [&::-webkit-details-marker]:hidden">
+              <IconChevronDown className="h-4 w-4 shrink-0 -rotate-90 text-gray-400 transition-transform group-open/mesec:rotate-0" />
+              <span className="flex-1">{monthLabel(k)}</span>
+              <span className="text-xs font-normal text-gray-500 dark:text-gray-400">{list.length}</span>
+            </summary>
             <ul className="divide-y divide-gray-100 dark:divide-gray-800">
               {list.map((r) =>
                 "group" in r ? (
@@ -279,7 +285,7 @@ export default async function AktualnoHistory({
                 )
               )}
             </ul>
-          </section>
+          </details>
         ))
       )}
 
