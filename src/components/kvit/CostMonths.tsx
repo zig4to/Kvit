@@ -79,14 +79,16 @@ export default function CostMonths({
   );
 }
 
-// Vrstica meseca: ime (pod njim sličice računov), znesek, gumb za račun.
-function CostRow({
+// Vrstica: ime (pod njim sličice računov), znesek, gumb za račun. Uporablja jo
+// tudi stran /lajf/stroski (MonthCosts), kjer je vrstica vrsta stroška.
+export function CostRow({
   category,
   month,
   receipts,
   title,
   children,
   error: amountError,
+  what,
 }: {
   category: CostCategory;
   month: string;
@@ -94,6 +96,7 @@ function CostRow({
   title: ReactNode;
   children: ReactNode;
   error?: string | null;
+  what?: string; // za aria-label (privzeto ime meseca)
 }) {
   const [open, setOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -123,7 +126,7 @@ function CostRow({
     <li className="px-4 py-2">
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
-          <span className="block text-sm">{title}</span>
+          <div className="text-sm">{title}</div>
           {(receipts.length > 0 || uploading) && (
             <div className="mt-1 flex flex-wrap gap-1">
               {receipts.map((r) => (
@@ -142,7 +145,7 @@ function CostRow({
           type="button"
           disabled={uploading}
           onClick={() => setOpen((v) => !v)}
-          aria-label={`${label(month)} — dodaj račun`}
+          aria-label={`${what ?? label(month)} — dodaj račun`}
           aria-expanded={open}
           title="Dodaj račun"
           className={clsx(
@@ -177,16 +180,21 @@ function CostRow({
   );
 }
 
-function Row({
+// Vrstica z vnosnim poljem: shrani ob zapustitvi polja (prazno = izbriši).
+export function Row({
   category,
   month,
   value,
   receipts,
+  title,
+  what,
 }: {
   category: CostCategory;
   month: string;
   value?: number;
   receipts: MonthReceipt[];
+  title?: ReactNode; // privzeto ime meseca
+  what?: string; // za aria-label (privzeto ime meseca)
 }) {
   const [text, setText] = useState(value === undefined ? "" : amountInput(value));
   const [error, setError] = useState<string | null>(null);
@@ -200,12 +208,12 @@ function Row({
     });
   };
   return (
-    <CostRow category={category} month={month} receipts={receipts} title={label(month)} error={error}>
+    <CostRow category={category} month={month} receipts={receipts} title={title ?? label(month)} error={error} what={what}>
         <div className="flex w-32 items-center gap-1">
           <Input
             inputMode="decimal"
             placeholder="0,00"
-            aria-label={`${label(month)} — znesek`}
+            aria-label={`${what ?? label(month)} — znesek`}
             value={text}
             disabled={pending}
             onChange={(e) => setText(e.target.value)}

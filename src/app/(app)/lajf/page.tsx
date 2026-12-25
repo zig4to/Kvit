@@ -1,124 +1,38 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthUser } from "@/lib/supabase/auth";
 import { getLedgers, labelSuggestions } from "@/lib/data/kvit";
 import { addMonths, monthKey } from "@/lib/kvit/balance";
 import MonthView from "@/components/kvit/MonthView";
-import CostMonths, { type MonthReceipt } from "@/components/kvit/CostMonths";
-import HeatingPeriods from "@/components/kvit/HeatingPeriods";
-import { OtherCostButton } from "@/components/kvit/OtherCostDialog";
-import { getFood, getHeatingPeriods, getHouseholdCosts, RTV_LABEL } from "@/lib/data/household-costs";
-import type { CostCategory } from "@/lib/types/database.types";
-import Link from "next/link";
-import clsx from "@/lib/utils/clsx";
+import { getHouseholdCosts, RTV_LABEL } from "@/lib/data/household-costs";
+import { signCostReceipts } from "@/lib/data/cost-receipts";
+import { IconChevronRight, IconReceipt } from "@/components/ui/icons";
 
-// Zavihki na vrhu /lajf (?zavihek=...). „lajf“ je mesečni obračun, ostali so zaenkrat prazni.
-const TABS = [
-  { id: "lajf", label: "Lajf" },
-  { id: "telekom", label: "Telekom" },
-  { id: "elektrika", label: "Elektrika" },
-  { id: "hrana", label: "Hrana" },
-  { id: "komunala", label: "Komunala" },
-  { id: "ogrevanje", label: "Ogrevanje" },
-] as const;
-type Tab = (typeof TABS)[number]["id"];
-
-// /lajf — zavihki (?zavihek=, privzeto lajf); zavihek „lajf“ kaže mesec osebe
-// (?oseba=<user_id>&mesec=2026-11), privzeto jaz in tekoči mesec.
+// /lajf — mesec osebe (?oseba=<user_id>&mesec=2026-11), privzeto jaz in tekoči
+// mesec. Na vrhu gumb „Vnesi mesečne stroške“ → /lajf/stroski (vnos stroškov
+// gospodinjstva po mesecih; prej zavihki ?zavihek=telekom … — preusmeritev).
 export default async function LajfPage({
   searchParams,
 }: {
   searchParams: Promise<{ zavihek?: string; oseba?: string; mesec?: string }>;
 }) {
   const params = await searchParams;
-  const tab: Tab = TABS.some((t) => t.id === params.zavihek) ? (params.zavihek as Tab) : "lajf";
+  if (params.zavihek && params.zavihek !== "lajf") redirect(`/lajf/stroski?kategorija=${params.zavihek}`);
+  const month = params.mesec && /^\d{4}-\d{2}$/.test(params.mesec) ? params.mesec : monthKey();
   return (
     <div className="space-y-4">
-      <nav className="flex gap-1 overflow-x-auto rounded-lg bg-gray-100 p-1 dark:bg-gray-800">
-        {TABS.map(({ id, label }) => (
-          <Link
-            key={id}
-            href={id === "lajf" ? "/lajf" : `/lajf?zavihek=${id}`}
-            replace
-            className={clsx(
-              "flex-1 whitespace-nowrap rounded-md px-2.5 py-1.5 text-center text-sm font-medium sm:px-3",
-              id === tab
-                ? "bg-white text-gray-900 shadow-sm dark:bg-gray-900 dark:text-gray-100"
-                : "text-gray-500 dark:text-gray-400"
-            )}
-          >
-            {label}
-          </Link>
-        ))}
-        {/* Nepogost strošek (npr. dimnikar) — v obračunu pod „Ostalo“. */}
-        <OtherCostButton
-          defaultMonth={params.mesec && /^\d{4}-\d{2}$/.test(params.mesec) ? params.mesec : monthKey()}
-        />
-      </nav>
-      {tab === "lajf" ? (
-        <LajfTab params={params} />
-      ) : tab === "ogrevanje" ? (
-        <HeatingTab />
-      ) : (
-        <CostTab category={tab} />
-      )}
+      <Link
+        href={`/lajf/stroski?mesec=${month}`}
+        className="flex min-h-12 items-center gap-3 rounded-xl border border-violet-500/30 bg-violet-500/10 px-4 py-2.5 text-sm font-semibold text-violet-800 hover:bg-violet-500/15 dark:text-violet-200"
+      >
+        <IconReceipt className="h-5 w-5 shrink-0" />
+        <span className="flex-1">Vnesi mesečne stroške</span>
+        <IconChevronRight className="h-5 w-5 shrink-0 opacity-70" />
+      </Link>
+      <LajfTab params={params} />
     </div>
   );
-}
-
-// Ogrevanje: polnitve olja od natankanja do dneva, ko ga zmanjka (najnovejša prva).
-async function HeatingTab() {
-  const supabase = await createClient();
-  const periods = await getHeatingPeriods(supabase);
-  return <HeatingPeriods periods={periods} receiptUrls={await signCostReceipts(supabase, periods)} />;
-}
-
-// Zadnjih 12 mesecev (tekoči prvi) z vnosnim poljem za znesek kategorije.
-async function CostTab({ category }: { category: Exclude<CostCategory, "ogrevanje"> }) {
-  const supabase = await createClient();
-  const current = monthKey();
-  const months = Array.from({ length: 12 }, (_, i) => addMonths(current, -i));
-  // Računi meseca (0026), več na mesec.
-  const { data: receiptRows } = await supabase
-    .from("kvit_cost_receipts")
-    .select("id, month, path")
-    .eq("category", category)
-    .gte("month", `${months[months.length - 1]}-01`)
-    .order("created_at");
-  const urls = await signCostReceipts(supabase, receiptRows ?? []);
-  const receipts: Record<string, MonthReceipt[]> = {};
-  for (const r of receiptRows ?? []) {
-    const key = String(r.month).slice(0, 7);
-    (receipts[key] ??= []).push({ id: r.id, path: r.path, url: urls[r.id] ?? null });
-  }
-  if (category === "hrana") {
-    const values = await getFood(supabase, months[months.length - 1]);
-    return <CostMonths category={category} months={months} values={values} liveKey={current} receipts={receipts} />;
-  }
-  const { data } = await supabase
-    .from("kvit_household_costs")
-    .select("month, amount")
-    .eq("category", category);
-  const values: Record<string, number> = {};
-  for (const r of data ?? []) values[String(r.month).slice(0, 7)] = Number(r.amount);
-  return <CostMonths category={category} months={months} values={values} receipts={receipts} />;
-}
-
-// Začasne povezave (1 h) do računov v bucketu kvit-stroski: id → povezava.
-async function signCostReceipts(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  rows: { id: string; path: string | null }[] | { id: string; receipt_path: string | null }[]
-) {
-  const list = (rows as { id: string; path?: string | null; receipt_path?: string | null }[])
-    .map((r) => ({ id: r.id, path: r.path ?? r.receipt_path ?? null }))
-    .filter((r): r is { id: string; path: string } => !!r.path);
-  const urls: Record<string, string> = {};
-  if (list.length === 0) return urls;
-  const { data } = await supabase.storage.from("kvit-stroski").createSignedUrls(list.map((r) => r.path), 3600);
-  list.forEach((r, i) => {
-    const url = data?.[i]?.signedUrl;
-    if (url) urls[r.id] = url;
-  });
-  return urls;
 }
 
 async function LajfTab({ params }: { params: { oseba?: string; mesec?: string } }) {

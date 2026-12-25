@@ -3,7 +3,6 @@
 import { useState } from "react";
 import Modal from "@/components/ui/Modal";
 import { Field, Input } from "@/components/ui/Input";
-import { IconPlus } from "@/components/ui/icons";
 import { FormButtons, useSubmit } from "@/components/kvit/FormParts";
 import { ReceiptField, useReceiptUpload } from "@/components/kvit/Receipt";
 import { deleteOtherCostAction, saveOtherCostAction } from "@/actions/kvit";
@@ -23,25 +22,7 @@ export type OtherCostEdit = {
   receiptUrl: string | null; // začasna povezava do računa
 };
 
-// Majhen „+“ desno od zavihka Ogrevanje na /lajf: doda nepogost strošek (npr. dimnikar).
-export function OtherCostButton({ defaultMonth }: { defaultMonth: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label="Dodaj nepogost strošek"
-        title="Dodaj nepogost strošek (npr. dimnikar)"
-        className="flex shrink-0 items-center justify-center rounded-md px-2 text-gray-500 hover:bg-white hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-900 dark:hover:text-gray-100"
-      >
-        <IconPlus className="size-4" />
-      </button>
-      <OtherCostModal open={open} onClose={() => setOpen(false)} cost={null} defaultMonth={defaultMonth} />
-    </>
-  );
-}
-
+// Nepogost strošek (npr. dimnikar): dodajanje na /lajf/stroski (Ostalo), urejanje tam in v obračunu.
 export function OtherCostModal({
   open,
   onClose,
