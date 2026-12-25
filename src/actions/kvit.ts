@@ -8,7 +8,7 @@ import { addMonths, monthLabel } from "@/lib/kvit/balance";
 import { formatEur, parseAmount } from "@/lib/kvit/text";
 import { notify } from "@/lib/push";
 import { firstName, getCarBalance } from "@/lib/data/kvit";
-import { openRecordDebts, pairKey, tripCost } from "@/lib/kvit/cars";
+import { dative, openRecordDebts, pairKey, tripCost } from "@/lib/kvit/cars";
 import type { CostCategory, EntryKind, EntryProof, FuelType } from "@/lib/types/database.types";
 
 // ids: nove vrstice (za Razveljavi v obvestilu).
@@ -50,6 +50,9 @@ async function mamaNames(c: Ctx) {
   const { data } = await c.supabase.from("kvit_members").select("display_name").eq("role", "mama");
   return (data ?? []).map((m) => firstName(m.display_name));
 }
+
+// Končnica pretekle oblike za obvestila: Mama → „vpisala“, sicer „vpisal“.
+const la = (name: string) => (name === "Mama" ? "la" : "l");
 
 function done(): KvitResult {
   revalidatePath("/", "layout");
@@ -242,7 +245,7 @@ export async function settleMonthAction(key: string, balance: number): Promise<K
       title: "Poravnava meseca",
       body:
         balance > 0.004
-          ? `${me} pravi, da ti je plačal ${formatEur(balance)} za ${monthLabel(key, false).toLowerCase()}. Potrdi?`
+          ? `${me} pravi, da ti je plača${la(me)} ${formatEur(balance)} za ${monthLabel(key, false).toLowerCase()}. Potrdi?`
           : `${me} prosi, da potrdiš poravnavo za ${monthLabel(key, false).toLowerCase()}.`,
       tag: `mesec-${id}`,
     });
@@ -412,7 +415,7 @@ export async function saveDebtPaymentAction(input: {
     const me = await myFirstName(c);
     await notify(c.supabase, await mamaNames(c), {
       title: "Odplačilo dolga",
-      body: `${me} pravi, da ti je odplačal ${formatEur(row.amount)} od dolga. Potrdi?`,
+      body: `${me} pravi, da ti je odplača${la(me)} ${formatEur(row.amount)} od dolga. Potrdi?`,
       tag: `dolg-${input.debtId}`,
     });
   }
@@ -569,7 +572,7 @@ export async function settleCarsAction(withName?: string): Promise<KvitResult> {
         .map((o) =>
           notify(c.supabase, [o.to], {
             title: "Poravnava",
-            body: `${me} pravi, da ti je poravnal ${formatEur(o.amount)}. Potrdi?`,
+            body: `${me} pravi, da ti je poravna${la(me)} ${formatEur(o.amount)}. Potrdi?`,
           })
         )
     );
@@ -685,6 +688,25 @@ export async function saveSharedExpenseAction(input: SharedExpenseInput): Promis
   }
   const { data, error } = await c.supabase.from("kvit_shared_expenses").insert(rows).select("id");
   if (error) return fail(undefined, "Shranjevanje ni uspelo.");
+  // Obvestilo: vsak dolžnik izve, kaj, koliko in komu dolguje; plačnik, če ga
+  // je vpisal kdo drug, izve, kdo mu dolguje.
+  const me = await myFirstName(c);
+  const what = `„${label}“ (${formatEur(amount)})`;
+  const paidNote = input.paidBy === me ? "" : `, plača${la(input.paidBy)} ${input.paidBy}`;
+  await Promise.all([
+    ...debtors.map((d) =>
+      notify(c.supabase, [d], {
+        title: "Nov skupni strošek",
+        body: `${me} je vpisa${la(me)} ${what}${paidNote}. Dolguješ ${dative(input.paidBy)} ${formatEur(share)}.`,
+      })
+    ),
+    input.paidBy !== me
+      ? notify(c.supabase, [input.paidBy], {
+          title: "Nov skupni strošek",
+          body: `${me} je vpisa${la(me)}, da si plača${la(input.paidBy)} ${what}. ${debtors.join(" in ")} ti ${["dolguje", "dolgujeta"][debtors.length - 1] ?? "dolgujejo"} ${formatEur(share)}${debtors.length > 1 ? " (vsak)" : ""}.`,
+        })
+      : Promise.resolve(),
+  ]);
   return { ...done(), ids: (data ?? []).map((r) => r.id) };
 }
 
@@ -739,7 +761,7 @@ export async function recordPaymentAction(input: {
   if (status === "pending") {
     await notify(c.supabase, [receiver], {
       title: "Plačilo",
-      body: `${me} pravi, da ti je plačal ${formatEur(amount)}. Potrdi?`,
+      body: `${me} pravi, da ti je plača${la(me)} ${formatEur(amount)}. Potrdi?`,
     });
   }
   return { ...done(), ids: [data.id] };
@@ -906,7 +928,7 @@ export async function saveTripAction(input: TripInput): Promise<KvitResult> {
   if (!input.id) {
     await notify(c.supabase, [me === input.driver ? owner : input.driver], {
       title: "Potni strošek",
-      body: `${me} je vpisal potni strošek: ${km.toString().replace(".", ",")} km — ${formatEur(amount)}. Potrdi?`,
+      body: `${me} je vpisa${la(me)} potni strošek: ${km.toString().replace(".", ",")} km — ${formatEur(amount)}. Potrdi?`,
     });
   }
   return done();

@@ -181,7 +181,7 @@ pokaže obvestilo nad spodnjo vrstico, po želji z **Razveljavi**
 Stikalo **Obvestila na tej napravi** v Nastavitvah (`PushToggle`): dovoljenje,
 `pushManager.subscribe` (VAPID), `savePushSubscriptionAction` (`src/actions/push.ts`).
 `notify(supabase, imena, {title, body, url?, tag?})` (`src/lib/push.ts`, `web-push`)
-kličejo akcije, ki ustvarijo prošnjo za potrditev: `saveTripAction` (nov → druga
+kličejo akcije: `saveSharedExpenseAction` (nov skupni strošek → dolžniki, plačnik, če ga vpiše kdo drug), `saveTripAction` (nov → druga
 stran), `recordPaymentAction` (`pending` → prejemnik), `settleCarsAction`
 (upniku), `settleMonthAction` in `saveDebtPaymentAction` (nov → mama). Napaka
 nikoli ne podre akcije; 404/410 pobriše naročnino. `public/sw.js` (`push`,
