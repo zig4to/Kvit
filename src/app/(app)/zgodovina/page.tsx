@@ -27,10 +27,10 @@ import {
 
 type Tab = "lajf" | "dolg" | "avti" | "aktualno";
 const TABS: { id: Tab; label: string; Icon: (p: SVGProps<SVGSVGElement>) => React.ReactNode }[] = [
+  { id: "aktualno", label: "Aktualno", Icon: IconHandshake },
   { id: "lajf", label: "Lajf", Icon: IconBasket },
   { id: "dolg", label: "Dolg", Icon: IconHandCoins },
   { id: "avti", label: "Avti", Icon: IconCar },
-  { id: "aktualno", label: "Aktualno", Icon: IconHandshake },
 ];
 
 // Oznake kot v EntryDialog (KINDS je v "use client" modulu, strežnik ga ne more brati).
