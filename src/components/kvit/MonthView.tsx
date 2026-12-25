@@ -11,7 +11,7 @@ import EntryDialog, { KINDS } from "@/components/kvit/EntryDialog";
 import CostChart from "@/components/kvit/CostChart";
 import { OtherCostModal, type OtherCostEdit } from "@/components/kvit/OtherCostDialog";
 import type { OtherShare } from "@/lib/kvit/other";
-import { IconCheck, IconChevronLeft, IconChevronRight, IconPlus, IconReceipt } from "@/components/ui/icons";
+import { IconChart, IconCheck, IconChevronLeft, IconChevronRight, IconPlus, IconReceipt } from "@/components/ui/icons";
 import {
   addMonthAction,
   setMonthNoteAction,
@@ -124,6 +124,116 @@ export default function MonthView({
 
   return (
     <div className="space-y-4 pb-20">
+      {/* Stroški gospodinjstva meseca — gumb pod „Vnesi mesečne stroške“, odpre razčlenitev in graf; v glavi delež na osebo. */}
+      <details className="group overflow-hidden rounded-xl border border-gray-200 bg-white text-sm text-gray-800 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-200">
+        <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-gray-800/60 [&::-webkit-details-marker]:hidden">
+          <IconChart className="h-5 w-5 shrink-0 text-violet-600 dark:text-violet-300" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold text-gray-900 dark:text-gray-100">
+              Stroški gospodinjstva · {monthLabel(row.key, false).toLowerCase()}
+            </span>
+            <span className="block text-xs text-gray-500 dark:text-gray-400">Delež na osebo gre v Za doplačilo</span>
+          </span>
+          <span className="flex shrink-0 items-center gap-2">
+            <span className="text-right">
+              <span className="block text-base font-bold tabular-nums text-violet-600 dark:text-violet-300">
+                {formatEur(costs.reduce((a, c) => a + (c.inTotal ? (c.amount ?? 0) : 0), 0) / 3)}
+              </span>
+              <span className="block text-[11px] text-gray-500 dark:text-gray-400">na osebo</span>
+            </span>
+            <IconChevronRight className="size-4 text-gray-400 transition-transform group-open:rotate-90" />
+          </span>
+        </summary>
+        <div className="border-t border-gray-100 px-4 pb-4 pt-3 dark:border-gray-800">
+          <ul className="space-y-1">
+            {costs.map((c) =>
+              c.items && c.items.length > 0 ? (
+                <li key={c.label}>
+                  {/* Ostalo: zloženo, odpre posamezne nepogoste stroške (del na ta mesec). */}
+                  <details className="group/other">
+                    <summary className="flex cursor-pointer list-none justify-between gap-2 [&::-webkit-details-marker]:hidden">
+                      <span className="flex items-center gap-1 text-gray-600 dark:text-gray-400">
+                        {c.label}
+                        <IconChevronRight className="size-3.5 text-gray-400 transition-transform group-open/other:rotate-90" />
+                      </span>
+                      <span className="tabular-nums">{formatEur(c.amount ?? 0)}</span>
+                    </summary>
+                    <ul className="mt-1 space-y-1 border-l-2 border-violet-500/30 pl-3">
+                      {c.items.map((i) => (
+                        <li key={i.id}>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOtherEdit({
+                                id: i.id,
+                                label: i.label,
+                                total: i.total,
+                                startKey: i.startKey,
+                                months: i.months,
+                                note: i.note,
+                                receiptPath: i.receiptPath,
+                                receiptUrl: otherReceiptUrls[i.id] ?? null,
+                              })
+                            }
+                            className="flex w-full justify-between gap-2 text-left text-xs hover:text-gray-900 dark:hover:text-gray-100"
+                          >
+                            <span className="flex items-center gap-1 text-gray-500 dark:text-gray-400">
+                              {i.receiptPath && <IconReceipt className="size-3.5 shrink-0" aria-label="Ima račun" />}
+                              {i.label}
+                              {i.months > 1 && (
+                                <span className="text-gray-400 dark:text-gray-500">
+                                  {" "}
+                                  · {formatEur(i.total)} ÷ {i.months} ({i.index}/{i.months})
+                                </span>
+                              )}
+                            </span>
+                            <span className="tabular-nums">{formatEur(i.amount)}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                </li>
+              ) : (
+              <li key={c.label} className="flex justify-between gap-2">
+                <span className={clsx("text-gray-600 dark:text-gray-400", !c.inTotal && "line-through opacity-60")}>
+                  {c.label}
+                </span>
+                <span className="flex items-baseline gap-2">
+                  {c.note && <span className="text-xs text-gray-400 dark:text-gray-500">{c.note}</span>}
+                  <span className={clsx("tabular-nums", !c.inTotal && "line-through opacity-60")}>
+                    {c.amount === null ? "—" : formatEur(c.amount)}
+                  </span>
+                </span>
+              </li>
+              )
+            )}
+          </ul>
+          {(() => {
+            const total = costs.reduce((a, c) => a + (c.inTotal ? (c.amount ?? 0) : 0), 0);
+            return (
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <div className="rounded-xl bg-gray-50 px-3 py-2 dark:bg-gray-800/60">
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400">Skupaj</p>
+                  <p className="font-semibold tabular-nums">{formatEur(total)}</p>
+                </div>
+                <div className="rounded-xl bg-violet-500/10 px-3 py-2 ring-1 ring-inset ring-violet-500/20">
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400">Na osebo (÷ 3)</p>
+                  <p className="font-bold tabular-nums text-violet-700 dark:text-violet-300">{formatEur(total / 3)}</p>
+                </div>
+              </div>
+            );
+          })()}
+          <CostChart data={costHistory} selectedKey={row.key} />
+        </div>
+      </details>
+      <OtherCostModal
+        open={otherEdit !== null}
+        onClose={() => setOtherEdit(null)}
+        cost={otherEdit}
+        defaultMonth={row.key}
+      />
+
       {/* Preklop med sinovoma: svoj mesec urejaš, bratovega samo gledaš (mama oba samo gleda). */}
       {people.length > 1 && (
         <div
@@ -427,116 +537,6 @@ export default function MonthView({
 
       {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
-      {/* Stroški gospodinjstva meseca — privzeto zloženo, v glavi delež na osebo (= mesečni znesek v obračunu). */}
-      <details className="group relative overflow-hidden rounded-2xl border border-gray-200 bg-white text-sm text-gray-800 shadow-sm dark:border-gray-800 dark:bg-gray-900 dark:text-gray-200">
-        {/* Tanek pas v barvah Kvita na vrhu kartice. */}
-        <span className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-violet-500/70" />
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
-          <span className="min-w-0">
-            <span className="block text-sm font-semibold text-gray-900 dark:text-gray-100">
-              Stroški gospodinjstva · {monthLabel(row.key, false).toLowerCase()}
-            </span>
-            <span className="block text-xs text-gray-500 dark:text-gray-400">Delež na osebo gre v Za doplačilo</span>
-          </span>
-          <span className="flex shrink-0 items-center gap-2">
-            <span className="text-right">
-              <span className="block text-base font-bold tabular-nums text-violet-600 dark:text-violet-300">
-                {formatEur(costs.reduce((a, c) => a + (c.inTotal ? (c.amount ?? 0) : 0), 0) / 3)}
-              </span>
-              <span className="block text-[11px] text-gray-500 dark:text-gray-400">na osebo</span>
-            </span>
-            <IconChevronRight className="size-4 text-gray-400 transition-transform group-open:rotate-90" />
-          </span>
-        </summary>
-        <div className="border-t border-gray-100 px-4 pb-4 pt-3 dark:border-gray-800">
-          <ul className="space-y-1">
-            {costs.map((c) =>
-              c.items && c.items.length > 0 ? (
-                <li key={c.label}>
-                  {/* Ostalo: zloženo, odpre posamezne nepogoste stroške (del na ta mesec). */}
-                  <details className="group/other">
-                    <summary className="flex cursor-pointer list-none justify-between gap-2 [&::-webkit-details-marker]:hidden">
-                      <span className="flex items-center gap-1 text-gray-600 dark:text-gray-400">
-                        {c.label}
-                        <IconChevronRight className="size-3.5 text-gray-400 transition-transform group-open/other:rotate-90" />
-                      </span>
-                      <span className="tabular-nums">{formatEur(c.amount ?? 0)}</span>
-                    </summary>
-                    <ul className="mt-1 space-y-1 border-l-2 border-violet-500/30 pl-3">
-                      {c.items.map((i) => (
-                        <li key={i.id}>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setOtherEdit({
-                                id: i.id,
-                                label: i.label,
-                                total: i.total,
-                                startKey: i.startKey,
-                                months: i.months,
-                                note: i.note,
-                                receiptPath: i.receiptPath,
-                                receiptUrl: otherReceiptUrls[i.id] ?? null,
-                              })
-                            }
-                            className="flex w-full justify-between gap-2 text-left text-xs hover:text-gray-900 dark:hover:text-gray-100"
-                          >
-                            <span className="flex items-center gap-1 text-gray-500 dark:text-gray-400">
-                              {i.receiptPath && <IconReceipt className="size-3.5 shrink-0" aria-label="Ima račun" />}
-                              {i.label}
-                              {i.months > 1 && (
-                                <span className="text-gray-400 dark:text-gray-500">
-                                  {" "}
-                                  · {formatEur(i.total)} ÷ {i.months} ({i.index}/{i.months})
-                                </span>
-                              )}
-                            </span>
-                            <span className="tabular-nums">{formatEur(i.amount)}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                </li>
-              ) : (
-              <li key={c.label} className="flex justify-between gap-2">
-                <span className={clsx("text-gray-600 dark:text-gray-400", !c.inTotal && "line-through opacity-60")}>
-                  {c.label}
-                </span>
-                <span className="flex items-baseline gap-2">
-                  {c.note && <span className="text-xs text-gray-400 dark:text-gray-500">{c.note}</span>}
-                  <span className={clsx("tabular-nums", !c.inTotal && "line-through opacity-60")}>
-                    {c.amount === null ? "—" : formatEur(c.amount)}
-                  </span>
-                </span>
-              </li>
-              )
-            )}
-          </ul>
-          {(() => {
-            const total = costs.reduce((a, c) => a + (c.inTotal ? (c.amount ?? 0) : 0), 0);
-            return (
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                <div className="rounded-xl bg-gray-50 px-3 py-2 dark:bg-gray-800/60">
-                  <p className="text-[11px] text-gray-500 dark:text-gray-400">Skupaj</p>
-                  <p className="font-semibold tabular-nums">{formatEur(total)}</p>
-                </div>
-                <div className="rounded-xl bg-violet-500/10 px-3 py-2 ring-1 ring-inset ring-violet-500/20">
-                  <p className="text-[11px] text-gray-500 dark:text-gray-400">Na osebo (÷ 3)</p>
-                  <p className="font-bold tabular-nums text-violet-700 dark:text-violet-300">{formatEur(total / 3)}</p>
-                </div>
-              </div>
-            );
-          })()}
-          <CostChart data={costHistory} selectedKey={row.key} />
-        </div>
-      </details>
-      <OtherCostModal
-        open={otherEdit !== null}
-        onClose={() => setOtherEdit(null)}
-        cost={otherEdit}
-        defaultMonth={row.key}
-      />
 
       {editable && (
         <button

@@ -253,11 +253,13 @@ ostane odprta postavka.
 
 `?oseba=<user_id>&mesec=YYYY-MM`, privzeto jaz in tekoči mesec (mama privzeto
 prvega sina, samo branje). Zamenjava osebe (zavihki sinov, „(jaz)“ prvi; tudi
-sin vidi bratov mesec, samo branje), ‹ › med meseci. Vrstni red: kartica „Za
+sin vidi bratov mesec, samo branje), ‹ › med meseci. Vrstni red: pod gumbom
+„Vnesi mesečne stroške“ zložen gumb **Stroški gospodinjstva** (razčlenitev
+meseca in graf, v glavi delež na osebo), zavihki sinov, mesec, kartica „Za
 doplačilo“ / „Dobropis“ / „Kvit“ z razčlenitvijo („Stroški gospodinjstva (÷ 3)“,
 ni ročno nastavljivo) in v njej poravnava (z mamo glavni gumb „Plačal sem mami
-X €“), hitra gumba **+ Nakup** / **+ Plačilo mami**, opomba meseca, vnosi,
-zložena kartica stroškov gospodinjstva z grafom na dnu. Plavajoči **+** in
+X €“), hitra gumba **+ Nakup** / **+ Plačilo mami**, opomba meseca, vnosi.
+Plavajoči **+** in
 hitra gumba → `EntryDialog` (`defaultKind`; znesek, vrsta, opis s predlogi,
 dokazilo, dan, **slika računa**). Klik na vnos ga uredi ali izbriše.
 
