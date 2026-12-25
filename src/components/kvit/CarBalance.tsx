@@ -5,14 +5,19 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import Button from "@/components/ui/Button";
-import { IconCar, IconCheck, IconChevronDown, IconPlus } from "@/components/ui/icons";
+import { IconCar, IconCheck, IconChevronDown, IconHandCoins, IconPlus } from "@/components/ui/icons";
 import ExpenseDialog from "@/components/kvit/ExpenseDialog";
+import PaymentDialog from "@/components/kvit/PaymentDialog";
 import TripDialog, { type TripCar, type TripRoute } from "@/components/kvit/TripDialog";
+import { toast } from "@/components/ui/Toaster";
 import {
   confirmCarSettlementAction,
+  confirmPaymentAction,
   confirmTripAction,
+  deleteSharedExpenseAction,
   deleteTripAction,
   rejectCarSettlementAction,
+  rejectPaymentAction,
   rejectTripAction,
   settleCarsAction,
   type KvitResult,
@@ -23,29 +28,32 @@ import type { CarBalance as Balance, CarReason } from "@/lib/data/kvit";
 import type { FuelPrices } from "@/lib/data/fuel";
 import type { KvitSharedExpense, KvitTrip } from "@/lib/types/database.types";
 
-// Kdo komu dolguje za skupne avte — iz pogleda prijavljenega člana — s
-// poravnavo s potrditvijo: dolžnik klikne „Poravnaj“ → plačilo čaka, upnik ga
-// potrdi (vnosi postanejo poravnani) ali zavrne. Na domači strani (Aktualno)
-// in na vrhu /avti (oboje z `collapsible`: razlogi in Poravnaj pod črto so zloženi).
+// Kdo komu dolguje za skupne avte in stroške — iz pogleda prijavljenega člana.
+// part: "requests" = samo pas „Za potrditev“ (prošnje, ki čakajo name: potni
+// stroški, poravnave in plačila drugih) — na domači strani nad kartico;
+// "main" = vsebina kartice Aktualno (moje čakajoče, ena vrstica na osebo z
+// Računom, Poravnaj in Zapiši plačilo, gumba za dodajanje); "all" = oboje (mama).
 export default function CarBalance({
   balance,
-  collapsible = false,
   names,
   trip,
+  part = "all",
 }: {
   balance: Balance;
-  collapsible?: boolean;
   /** Imena članov — z njimi se pokaže „Dodaj strošek“ in urejanje stroškov. */
   names?: string[];
   /** Podatki za „Potni strošek“ (samo domača stran). */
   trip?: { cars: TripCar[]; fuelPrices: FuelPrices; roles: Record<string, "sin" | "mama">; routes: TripRoute[] };
+  part?: "requests" | "main" | "all";
 }) {
   const router = useRouter();
-  const { myName, owed, reasons, pending, trips } = balance;
+  const { myName, owed, reasons, pending, trips, payments } = balance;
   // Dialog potnega stroška: null = zaprt, "nov" = dodaj, sicer urejanje (čaka).
   const [tripEdit, setTripEdit] = useState<KvitTrip | "nov" | null>(null);
   // Poravnava s kom (ime) čaka na potrditev v vrstici te osebe.
   const [confirm, setConfirm] = useState<string | null>(null);
+  // Zapiši plačilo: s kom (ime) ali zaprto.
+  const [payWith, setPayWith] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, startTransition] = useTransition();
   // Dialog skupnega stroška: null = zaprt, "nov" = dodaj, sicer urejanje.
@@ -61,7 +69,7 @@ export default function CarBalance({
       timer = setTimeout(() => router.refresh(), 300);
     };
     const channel = supabase
-      .channel("kvit-car-balance")
+      .channel(`kvit-car-balance-${part}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "kvit_car_settlements" }, refresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "kvit_car_records" }, refresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "kvit_shared_expenses" }, refresh)
@@ -71,13 +79,14 @@ export default function CarBalance({
       clearTimeout(timer);
       supabase.removeChannel(channel);
     };
-  }, [router]);
+  }, [router, part]);
 
-  const run = (fn: () => Promise<KvitResult>) =>
+  const run = (fn: () => Promise<KvitResult>, ok?: string) =>
     startTransition(async () => {
       setError(null);
       const res = await fn();
       if (res.error) setError(res.error);
+      else if (ok) toast(ok);
       setConfirm(null);
     });
 
@@ -86,6 +95,7 @@ export default function CarBalance({
     .filter((o) => o.from === myName || o.to === myName)
     .map((o) => (o.to === myName ? { name: o.from, amount: o.amount, owesMe: true } : { name: o.to, amount: o.amount, owesMe: false }));
   const pairReasons = (other: string) => reasons.filter((r) => r.debts.some((d) => isPair(d, myName, other)));
+  const payPerson = people.find((p) => p.name === payWith);
 
   const settle = (other: string, owesMe: boolean, amount: number) =>
     confirm === other ? (
@@ -98,49 +108,62 @@ export default function CarBalance({
         <Button variant="secondary" onClick={() => setConfirm(null)}>
           Prekliči
         </Button>
-        <Button disabled={busy} onClick={() => run(() => settleCarsAction(other))}>
+        <Button disabled={busy} onClick={() => run(() => settleCarsAction(other), owesMe ? "Poravnano" : `Plačilo poslano ${dative(other)} v potrditev`)}>
           {owesMe ? "Poravnaj" : "Da, plačal sem"}
         </Button>
       </div>
     ) : (
-      <Button variant="secondary" className="mt-3 w-full" onClick={() => setConfirm(other)}>
-        <IconCheck /> Poravnaj
-      </Button>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <Button variant="secondary" className="w-full" onClick={() => setPayWith(other)}>
+          <IconHandCoins /> Zapiši plačilo
+        </Button>
+        <Button variant="secondary" className="w-full" onClick={() => setConfirm(other)}>
+          <IconCheck /> Poravnaj vse
+        </Button>
+      </div>
     );
 
-  // Ena vrstica na osebo („Nejc ti dolguje X €“), odpre se njen račun in Poravnaj.
-  const personRows = people.map((p) => (
-    <details key={p.name} className="group">
-      <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
-        <p className="min-w-0 flex-1 text-base">
-          {p.owesMe ? (
-            <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-              {p.name} ti dolguje <span className="font-bold tabular-nums">{formatEur(p.amount)}</span>
-            </span>
-          ) : (
-            <>
-              {dative(p.name)} dolguješ{" "}
-              <span className="font-bold tabular-nums text-rose-600 dark:text-rose-400">{formatEur(p.amount)}</span>
-            </>
-          )}
-        </p>
-        <IconChevronDown
-          aria-label="Račun"
-          className="h-5 w-5 flex-shrink-0 text-rose-500 transition-transform group-open:rotate-180"
-        />
-      </summary>
-      <div className="mt-2 mb-1 border-t border-black/5 pt-2 dark:border-white/10">
-        <ReasonList reasons={pairReasons(p.name)} myName={myName} other={p.name} className="" onEdit={onEdit} />
-        {settle(p.name, p.owesMe, p.amount)}
-      </div>
-    </details>
-  ));
+  // Ena vrstica na osebo („Nejc ti dolguje X €“ · N postavk), odpre se njen račun, Zapiši plačilo in Poravnaj.
+  const personRows = people.map((p) => {
+    const list = pairReasons(p.name);
+    return (
+      <details key={p.name} className="group rounded-lg border border-gray-100 px-3 py-2.5 dark:border-gray-800">
+        <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+          <div className="min-w-0 flex-1">
+            <p className="text-base">
+              {p.owesMe ? (
+                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                  {p.name} ti dolguje <span className="font-bold tabular-nums">{formatEur(p.amount)}</span>
+                </span>
+              ) : (
+                <>
+                  {dative(p.name)} dolguješ{" "}
+                  <span className="font-bold tabular-nums text-rose-600 dark:text-rose-400">{formatEur(p.amount)}</span>
+                </>
+              )}
+            </p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              {openItems(list.length)}
+            </p>
+          </div>
+          <IconChevronDown
+            aria-label="Račun"
+            className="h-5 w-5 flex-shrink-0 text-gray-400 transition-transform group-open:rotate-180"
+          />
+        </summary>
+        <div className="mt-2 mb-1 border-t border-black/5 pt-2 dark:border-white/10">
+          <ReasonList reasons={list} myName={myName} other={p.name} className="" onEdit={onEdit} />
+          {settle(p.name, p.owesMe, p.amount)}
+        </div>
+      </details>
+    );
+  });
 
   const addButton = names && (
     <>
       <div className={trip ? "grid grid-cols-2 gap-2" : ""}>
         <Button variant="secondary" className="w-full" onClick={() => setExpense("nov")}>
-          <IconPlus /> Dodaj strošek
+          <IconPlus /> Strošek
         </Button>
         {trip && (
           <Button variant="secondary" className="w-full" onClick={() => setTripEdit("nov")}>
@@ -171,113 +194,207 @@ export default function CarBalance({
     </>
   );
 
-  // Potni stroški, ki čakajo: druga stran potrdi / zavrne; kdor je vnesel, uredi ali prekliče.
-  const tripRequests = trips.map((t) => {
-    const other = t.driver_name === myName ? t.to_name : t.driver_name;
-    const what = (
-      <>
-        {t.car} · vozil{t.driver_name === myName ? " si ti" : ` ${t.driver_name}`} · {kmText(t.km)} km —{" "}
-        <span className="font-bold tabular-nums">{formatEur(t.amount)}</span>
-        {t.from_debt && " · odbije se od dolga"}
-      </>
-    );
-    const calc = (
-      <p className="mt-0.5 text-xs opacity-80">
-        {kmText(t.km)} km × {String(t.consumption).replace(".", ",")} l/100 km ×{" "}
-        {String(t.fuel_price).replace(".", ",")} €/l{t.note && ` · ${t.note}`}
-      </p>
-    );
-    return t.mine ? (
-      <div key={t.id} className="rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/40">
-        <p className="text-sm text-amber-900 dark:text-amber-200">
-          Potni strošek: {what} — čaka na potrditev ({other}).
-        </p>
-        <div className="text-amber-900 dark:text-amber-200">{calc}</div>
-        <div className="mt-2 flex justify-end gap-2">
-          {trip && names && (
-            <Button variant="secondary" disabled={busy} onClick={() => setTripEdit(t)}>
-              Uredi
+  const calc = (t: KvitTrip) => (
+    <>
+      {kmText(t.km)} km × {String(t.consumption).replace(".", ",")} l/100 km × {String(t.fuel_price).replace(".", ",")} €/l
+      {t.from_debt && " · odbije se od dolga"}
+      {t.note && ` · ${t.note}`}
+    </>
+  );
+
+  // ——— Prošnje, ki čakajo name (pas „Za potrditev“) ———
+  const requests = [
+    ...trips
+      .filter((t) => !t.mine)
+      .map((t) => {
+        const other = t.driver_name === myName ? t.to_name : t.driver_name;
+        return (
+          <Request
+            key={t.id}
+            title={
+              <>
+                <b>{other}</b> · potni strošek {t.car}, vozil{t.driver_name === myName ? " si ti" : ` ${t.driver_name}`}
+              </>
+            }
+            sub={calc(t)}
+            amount={t.amount}
+            busy={busy}
+            onReject={() => run(() => rejectTripAction(t.id), "Potni strošek zavrnjen")}
+            onConfirm={() => run(() => confirmTripAction(t.id), "Potni strošek potrjen")}
+          />
+        );
+      }),
+    ...pending
+      .filter((p) => p.to_name === myName)
+      .map((p) => (
+        <Request
+          key={p.id}
+          title={
+            <>
+              <b>{p.from_name}</b> pravi, da ti je poravnal vse
+            </>
+          }
+          sub={<Reasons reasons={p.reasons} myName={myName} other={p.from_name} collapsible />}
+          amount={p.amount}
+          busy={busy}
+          onReject={() => run(() => rejectCarSettlementAction(p.id), "Poravnava zavrnjena")}
+          onConfirm={() => run(() => confirmCarSettlementAction(p.id), "Poravnava potrjena")}
+        />
+      )),
+    ...payments
+      .filter((p) => !p.mine && p.owed_by === myName)
+      .map((p) => (
+        <Request
+          key={p.id}
+          title={
+            <>
+              <b>{p.paid_by}</b> pravi, da ti je plačal
+            </>
+          }
+          sub={`${fmtDay(p.day)}${p.label !== "Plačilo" ? ` · ${p.label}` : ""}`}
+          amount={p.amount}
+          busy={busy}
+          onReject={() => run(() => rejectPaymentAction(p.id), "Plačilo zavrnjeno")}
+          onConfirm={() => run(() => confirmPaymentAction(p.id), "Plačilo potrjeno")}
+        />
+      )),
+  ];
+
+  const band =
+    requests.length > 0 ? (
+      <section className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950/40">
+        <p className="text-xs font-bold tracking-wide text-amber-800 dark:text-amber-300">ZA POTRDITEV · {requests.length}</p>
+        <div className="divide-y divide-amber-200 dark:divide-amber-900">{requests}</div>
+        {part === "requests" && error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      </section>
+    ) : null;
+  if (part === "requests") return band;
+
+  // ——— Moje, ki čakajo na drugo stran ———
+  const waiting = [
+    ...trips
+      .filter((t) => t.mine)
+      .map((t) => {
+        const other = t.driver_name === myName ? t.to_name : t.driver_name;
+        return (
+          <Waiting key={t.id} text={<>Potni strošek {t.car} · {kmText(t.km)} km — <b className="tabular-nums">{formatEur(t.amount)}</b> čaka, da ga {other} potrdi.</>}>
+            {trip && names && (
+              <Button variant="secondary" disabled={busy} onClick={() => setTripEdit(t)}>
+                Uredi
+              </Button>
+            )}
+            <Button variant="secondary" disabled={busy} onClick={() => run(() => deleteTripAction(t.id), "Potni strošek preklican")}>
+              Prekliči
             </Button>
-          )}
-          <Button variant="secondary" disabled={busy} onClick={() => run(() => deleteTripAction(t.id))}>
+          </Waiting>
+        );
+      }),
+    ...pending
+      .filter((p) => p.from_name === myName)
+      .map((p) => (
+        <Waiting key={p.id} text={<>Plačal si {dative(p.to_name)} <b className="tabular-nums">{formatEur(p.amount)}</b> — čaka, da {p.to_name} potrdi.</>}>
+          <Button variant="secondary" disabled={busy} onClick={() => run(() => rejectCarSettlementAction(p.id), "Poravnava preklicana")}>
             Prekliči
           </Button>
-        </div>
-      </div>
-    ) : (
-      <div key={t.id} className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-900 dark:bg-emerald-950/40">
-        <p className="text-sm text-emerald-900 dark:text-emerald-200">
-          <span className="font-semibold">{other}</span> prosi za potrditev potnega stroška: {what}.
-        </p>
-        <div className="text-emerald-900 dark:text-emerald-200">{calc}</div>
-        <div className="mt-2 flex justify-end gap-2">
-          <Button variant="secondary" disabled={busy} onClick={() => run(() => rejectTripAction(t.id))}>
-            Zavrni
+        </Waiting>
+      )),
+    ...payments
+      .filter((p) => p.mine)
+      .map((p) => (
+        <Waiting key={p.id} text={<>Plačilo {dative(p.owed_by)} <b className="tabular-nums">{formatEur(p.amount)}</b> ({fmtDay(p.day)}) čaka, da {p.owed_by} potrdi.</>}>
+          <Button variant="secondary" disabled={busy} onClick={() => run(() => deleteSharedExpenseAction(p.id), "Plačilo preklicano")}>
+            Prekliči
           </Button>
-          <Button disabled={busy} onClick={() => run(() => confirmTripAction(t.id))}>
-            <IconCheck /> Potrdi
-          </Button>
-        </div>
-      </div>
-    );
-  });
+        </Waiting>
+      )),
+  ];
 
-  const myPending = pending.filter((p) => p.from_name === myName || p.to_name === myName);
-  if (people.length === 0 && myPending.length === 0) {
-    return (
-      <div className="space-y-3">
-        {tripRequests}
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
-        <p className="flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
-          <IconCheck className="h-4 w-4" /> Vse poravnano
-        </p>
-        {addButton}
-      </div>
-    );
-  }
+  const payDialog = payPerson && (
+    <PaymentDialog
+      open
+      onClose={() => setPayWith(null)}
+      myName={myName}
+      other={payPerson.name}
+      debt={{ amount: payPerson.amount, owesMe: payPerson.owesMe }}
+      count={pairReasons(payPerson.name).length}
+    />
+  );
 
   return (
     <div className="space-y-3">
-      {tripRequests}
-      {myPending.map((p) =>
-        p.to_name === myName ? (
-          <div key={p.id} className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-900 dark:bg-emerald-950/40">
-            <p className="text-sm text-emerald-900 dark:text-emerald-200">
-              <span className="font-semibold">{p.from_name}</span> pravi, da ti je plačal{" "}
-              <span className="font-bold tabular-nums">{formatEur(p.amount)}</span>.
-            </p>
-            <Reasons reasons={p.reasons} myName={myName} other={p.from_name} collapsible={collapsible} />
-            <div className="mt-2 flex justify-end gap-2">
-              <Button variant="secondary" disabled={busy} onClick={() => run(() => rejectCarSettlementAction(p.id))}>
-                Zavrni
-              </Button>
-              <Button disabled={busy} onClick={() => run(() => confirmCarSettlementAction(p.id))}>
-                <IconCheck /> Potrdi
-              </Button>
-            </div>
-          </div>
-        ) : p.from_name === myName ? (
-          <div key={p.id} className="rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/40">
-            <p className="text-sm text-amber-900 dark:text-amber-200">
-              Plačal si {dative(p.to_name)} <span className="font-bold tabular-nums">{formatEur(p.amount)}</span> —{" "}
-              čaka na potrditev ({p.to_name}).
-            </p>
-            <Reasons reasons={p.reasons} myName={myName} other={p.to_name} collapsible={collapsible} />
-            <div className="mt-2 flex justify-end">
-              <Button variant="secondary" disabled={busy} onClick={() => run(() => rejectCarSettlementAction(p.id))}>
-                Prekliči
-              </Button>
-            </div>
-          </div>
-        ) : null
+      {part === "all" && band}
+      {waiting}
+      {people.length === 0 && waiting.length === 0 ? (
+        <p className="flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
+          <IconCheck className="h-4 w-4" /> Vse poravnano
+        </p>
+      ) : (
+        personRows.length > 0 && <div className="space-y-2">{personRows}</div>
       )}
-
-      {personRows.length > 0 && <div className="space-y-2">{personRows}</div>}
       {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
       {addButton}
+      {payDialog}
     </div>
   );
 }
+
+// Prošnja v pasu „Za potrditev“: kdo in kaj, znesek, Zavrni / Potrdi.
+function Request({
+  title,
+  sub,
+  amount,
+  busy,
+  onReject,
+  onConfirm,
+}: {
+  title: React.ReactNode;
+  sub: React.ReactNode;
+  amount: number;
+  busy: boolean;
+  onReject: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div className="space-y-2 py-2 first:pt-0 last:pb-0">
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1 text-sm text-gray-800 dark:text-gray-200">
+          <p>{title}</p>
+          <div className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{sub}</div>
+        </div>
+        <b className="shrink-0 text-base tabular-nums">{formatEur(amount)}</b>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="secondary" disabled={busy} onClick={onReject}>
+          Zavrni
+        </Button>
+        <Button disabled={busy} onClick={onConfirm}>
+          <IconCheck /> Potrdi
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// Moje, ki čaka na drugo stran (rumeno), z gumbi Uredi / Prekliči.
+function Waiting({ text, children }: { text: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/40">
+      <p className="text-sm text-amber-900 dark:text-amber-200">{text}</p>
+      <div className="mt-2 flex justify-end gap-2">{children}</div>
+    </div>
+  );
+}
+
+// 1 odprta postavka, 2 odprti postavki, 3 odprte postavke, 5 odprtih postavk.
+const openItems = (n: number) => {
+  const m = n % 100;
+  return m === 1 ? `${n} odprta postavka` : m === 2 ? `${n} odprti postavki` : m === 3 || m === 4 ? `${n} odprte postavke` : `${n} odprtih postavk`;
+};
+
+const fmtDay = (d: string) => {
+  const [, m, day] = d.split("-");
+  return `${Number(day)}. ${Number(m)}.`;
+};
 
 function Reasons({
   reasons,
@@ -367,7 +484,11 @@ function ReasonList({
                   <span className={`${col} font-medium text-gray-800 dark:text-gray-200`}>{signed(mine(x))}</span>
                 </summary>
                 <div className="mb-1 ml-5 text-xs text-gray-500 dark:text-gray-400">
-                  {x.trip ? (
+                  {x.payment ? (
+                    <p>
+                      Plačilo · plačal {me(x.paidBy)} → {me(x.owedBy ?? "")} {formatEur(x.price)}
+                    </p>
+                  ) : x.trip ? (
                     <p>
                       {x.car} · vozil {me(x.trip.driver_name)} · {kmText(x.trip.km)} km ×{" "}
                       {String(x.trip.consumption).replace(".", ",")} l/100 km ×{" "}
@@ -386,7 +507,7 @@ function ReasonList({
                       </p>
                     </>
                   )}
-                  {exp && onEdit && (
+                  {exp && !x.payment && onEdit && (
                     <button
                       type="button"
                       onClick={() => onEdit(exp)}

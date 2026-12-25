@@ -5,15 +5,17 @@ import Button from "@/components/ui/Button";
 import type { KvitResult } from "@/actions/kvit";
 
 // Skupni del obrazcev: shrani / izbriši (s potrditvijo) / prekliči.
+// onOk (po želji) dobi rezultat uspešnega dejanja — npr. za obvestilo toast().
 export function useSubmit(onClose: () => void) {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const run = (action: () => Promise<KvitResult>) => {
+  const run = (action: () => Promise<KvitResult>, onOk?: (res: KvitResult) => void) => {
     setError(null);
     startTransition(async () => {
       const res = await action();
-      if (res.error) setError(res.error);
-      else onClose();
+      if (res.error) return setError(res.error);
+      onClose();
+      onOk?.(res);
     });
   };
   return { error, setError, pending, run };

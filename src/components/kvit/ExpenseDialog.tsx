@@ -10,6 +10,7 @@ import { deleteSharedExpenseAction, saveSharedExpenseAction } from "@/actions/kv
 import { todayIso } from "@/lib/kvit/balance";
 import { dative } from "@/lib/kvit/cars";
 import { amountInput, formatEur, parseAmount } from "@/lib/kvit/text";
+import { toast } from "@/components/ui/Toaster";
 import type { KvitSharedExpense } from "@/lib/types/database.types";
 
 // enako = znesek se razdeli na plačnika in vse dolžnike (en dolžnik: pol),
@@ -130,7 +131,13 @@ function ExpenseForm({
         share: validShare,
         extraPeople: split === "enako" ? extra : 0,
         day,
-      })
+      }),
+      (res) =>
+        expense
+          ? toast("Strošek shranjen")
+          : toast(`Strošek „${label.trim()}“ dodan`, () =>
+              Promise.all((res.ids ?? []).map((id) => deleteSharedExpenseAction(id)))
+            )
     );
   };
 

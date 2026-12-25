@@ -10,7 +10,8 @@ import { firstName, getCarBalance } from "@/lib/data/kvit";
 import { openRecordDebts, pairKey, tripCost } from "@/lib/kvit/cars";
 import type { CostCategory, EntryKind, EntryProof, FuelType } from "@/lib/types/database.types";
 
-export type KvitResult = { error?: string };
+// ids: nove vrstice (za Razveljavi v obvestilu).
+export type KvitResult = { error?: string; ids?: string[] };
 
 type Supa = Awaited<ReturnType<typeof createClient>>;
 
@@ -639,11 +640,18 @@ export async function saveSharedExpenseAction(input: SharedExpenseInput): Promis
     owed_by,
     day: input.day,
   }));
-  const { error } = input.id
-    ? await c.supabase.from("kvit_shared_expenses").update(rows[0]).eq("id", input.id).eq("settled", false)
-    : await c.supabase.from("kvit_shared_expenses").insert(rows);
+  if (input.id) {
+    const { error } = await c.supabase
+      .from("kvit_shared_expenses")
+      .update(rows[0])
+      .eq("id", input.id)
+      .eq("settled", false);
+    if (error) return fail(undefined, "Shranjevanje ni uspelo.");
+    return done();
+  }
+  const { data, error } = await c.supabase.from("kvit_shared_expenses").insert(rows).select("id");
   if (error) return fail(undefined, "Shranjevanje ni uspelo.");
-  return done();
+  return { ...done(), ids: (data ?? []).map((r) => r.id) };
 }
 
 export async function deleteSharedExpenseAction(id: string): Promise<KvitResult> {
@@ -652,6 +660,137 @@ export async function deleteSharedExpenseAction(id: string): Promise<KvitResult>
   const { error } = await c.supabase.from("kvit_shared_expenses").delete().eq("id", id);
   if (error) return fail(undefined, "Brisanje ni uspelo.");
   return done();
+}
+
+// ===== Plačila med člani (0027) =====
+
+// „Zapiši plačilo“ v vrstici osebe pod Aktualno. iPaid: jaz sem plačal osebi
+// other (čaka, da other potrdi), sicer je other plačal meni (velja takoj).
+export async function recordPaymentAction(input: {
+  other: string;
+  iPaid: boolean;
+  amount: number;
+  day: string;
+  note: string;
+}): Promise<KvitResult> {
+  const c = await ctx();
+  if (c.error !== undefined) return { error: c.error };
+  const me = await myFirstName(c);
+  const amount = Math.round(input.amount * 100) / 100;
+  if (!Number.isFinite(amount) || amount <= 0) return { error: "Vpiši znesek." };
+  if (!isDay(input.day)) return { error: "Neveljaven datum." };
+  const { data: members } = await c.supabase.from("kvit_members").select("display_name");
+  const names = new Set((members ?? []).map((m) => firstName(m.display_name)));
+  if (!names.has(input.other) || input.other === me) return { error: "Izberi člana gospodinjstva." };
+  const payer = input.iPaid ? me : input.other;
+  const receiver = input.iPaid ? input.other : me;
+  const status = receiver === me ? "confirmed" : "pending";
+  const { data, error } = await c.supabase
+    .from("kvit_shared_expenses")
+    .insert({
+      label: input.note.trim() || "Plačilo",
+      amount,
+      share: amount,
+      paid_by: payer,
+      owed_by: receiver,
+      day: input.day,
+      payment: true,
+      status,
+      resolved_at: status === "confirmed" ? new Date().toISOString() : null,
+    })
+    .select("id")
+    .single();
+  if (error || !data) return fail(undefined, "Shranjevanje ni uspelo.");
+  if (status === "confirmed" && !(await closeIfCovered(c, data.id))) return fail(undefined, "Zapiranje dolga ni uspelo.");
+  return { ...done(), ids: [data.id] };
+}
+
+// Prejemnik potrdi plačilo, ki ga je zapisal plačnik.
+export async function confirmPaymentAction(id: string): Promise<KvitResult> {
+  const c = await ctx();
+  if (c.error !== undefined) return { error: c.error };
+  const me = await myFirstName(c);
+  const { data: p } = await c.supabase.from("kvit_shared_expenses").select("*").eq("id", id).maybeSingle();
+  if (!p || !p.payment || p.status !== "pending") return { error: "Plačilo ne čaka več na potrditev." };
+  if (p.owed_by !== me) return { error: `Plačilo lahko potrdi samo ${p.owed_by}.` };
+  const { error } = await c.supabase
+    .from("kvit_shared_expenses")
+    .update({ status: "confirmed", resolved_at: new Date().toISOString() })
+    .eq("id", id);
+  if (error) return fail(undefined, "Potrditev ni uspela.");
+  if (!(await closeIfCovered(c, id))) return fail(undefined, "Zapiranje dolga ni uspelo.");
+  return done();
+}
+
+export async function rejectPaymentAction(id: string): Promise<KvitResult> {
+  const c = await ctx();
+  if (c.error !== undefined) return { error: c.error };
+  const me = await myFirstName(c);
+  const { data: p } = await c.supabase.from("kvit_shared_expenses").select("*").eq("id", id).maybeSingle();
+  if (!p || !p.payment || p.status !== "pending") return { error: "Plačilo ne čaka več na potrditev." };
+  if (p.owed_by !== me) return { error: `Plačilo lahko zavrne samo ${p.owed_by}.` };
+  const { error } = await c.supabase
+    .from("kvit_shared_expenses")
+    .update({ status: "rejected", resolved_at: new Date().toISOString() })
+    .eq("id", id);
+  if (error) return fail(undefined, "Zavrnitev ni uspela.");
+  return done();
+}
+
+// Potrjeno plačilo, ki pokrije ves dolg plačnika do prejemnika, zapre vse
+// odprte postavke para v skupek (poravnava s payment_id = to plačilo, kot v
+// zgodovini Aktualno). Preplačilo ostane odprto kot novo plačilo „Preplačilo“.
+// Delno plačilo ostane odprto in zmanjša dolg.
+async function closeIfCovered(c: Ctx, paymentId: string): Promise<boolean> {
+  const { data: p } = await c.supabase.from("kvit_shared_expenses").select("*").eq("id", paymentId).maybeSingle();
+  if (!p || p.status !== "confirmed" || p.settled) return true;
+  const payer = p.paid_by;
+  const receiver = p.owed_by;
+  const amount = Number(p.amount);
+  const isPair = (d: { from: string; to: string }) =>
+    (d.from === payer && d.to === receiver) || (d.from === receiver && d.to === payer);
+  const balance = await getCarBalance(c.supabase, payer);
+  const reasons = balance.reasons.filter((r) => r.debts.some(isPair));
+  // Neto iz plačnikovega pogleda z vštetim plačilom (+ = prejemnik dolguje plačniku).
+  const net =
+    Math.round(
+      reasons.reduce(
+        (a, r) => a + r.debts.filter(isPair).reduce((x, d) => x + (d.to === payer ? d.amount : -d.amount), 0),
+        0
+      ) * 100
+    ) / 100;
+  const debtBefore = Math.round((amount - net) * 100) / 100;
+  if (debtBefore <= 0.005 || net < -0.005) return true; // plačnik ni bil dolžnik ali dolg ostaja
+  const ids = reasons.map((r) => r.id);
+  const { error } = await c.supabase.from("kvit_car_settlements").insert({
+    household_id: c.householdId,
+    from_name: payer,
+    to_name: receiver,
+    amount,
+    record_ids: ids,
+    status: "confirmed",
+    created_by: c.userId,
+    resolved_by: c.userId,
+    resolved_at: new Date().toISOString(),
+    payment_id: p.id,
+  });
+  if (error) return false;
+  if (!(await markSettled(c, ids, receiver, payer))) return false;
+  if (net > 0.005) {
+    const { error: e2 } = await c.supabase.from("kvit_shared_expenses").insert({
+      label: "Preplačilo",
+      amount: net,
+      share: net,
+      paid_by: payer,
+      owed_by: receiver,
+      day: p.day,
+      payment: true,
+      status: "confirmed",
+      resolved_at: new Date().toISOString(),
+    });
+    if (e2) return false;
+  }
+  return true;
 }
 
 // ===== Potni stroški (0020) =====

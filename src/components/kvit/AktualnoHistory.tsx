@@ -113,21 +113,31 @@ export default async function AktualnoHistory({
     }
   }
 
-  // Skupni stroški (Dodaj strošek).
+  // Skupni stroški (Dodaj strošek) in plačila med člani (0027, payment).
   for (const e of expenses ?? []) {
     const other = e.paid_by === me ? e.owed_by : e.owed_by === me ? e.paid_by : null;
     if (!other) continue;
     const share = Number(e.share);
+    const note = e.label.trim();
     items.push({
       id: e.id,
       base: e.id,
       day: e.day,
-      kind: "strosek",
-      text: e.label.trim() || "Strošek",
-      detail: `${formatEur(Number(e.amount))} · plačal ${e.paid_by === me ? "ti" : e.paid_by}`,
+      kind: e.payment ? "placilo" : "strosek",
+      text: e.payment
+        ? e.paid_by === me
+          ? `Plačal si ${dative(other)}`
+          : `${other} ti je plačal`
+        : note || "Strošek",
+      detail: e.payment
+        ? note && note !== "Plačilo"
+          ? note
+          : "plačilo"
+        : `${formatEur(Number(e.amount))} · plačal ${e.paid_by === me ? "ti" : e.paid_by}`,
       other,
       mine: e.paid_by === me ? share : -share,
-      status: e.settled ? "poravnano" : "odprto",
+      status:
+        e.status === "pending" ? "caka" : e.status === "rejected" ? "zavrnjeno" : e.settled ? "poravnano" : "odprto",
     });
   }
 
@@ -186,7 +196,16 @@ export default async function AktualnoHistory({
       continue;
     }
     covered.forEach((i) => grouped.add(i.id));
-    groups.push({ id: s.id, day: pay.day, other, pay, items: covered.sort(byDayDesc) });
+    // Plačilo, ki je zaprlo dolg (payment_id), je glava skupka, ne postavka.
+    const listed = covered.filter((i) => i.base !== s.payment_id);
+    const payItem = covered.find((i) => i.base === s.payment_id);
+    groups.push({
+      id: s.id,
+      day: payItem?.day ?? pay.day,
+      other,
+      pay: payItem ? { ...pay, day: payItem.day } : pay,
+      items: listed.sort(byDayDesc),
+    });
   }
 
   const rows: Row[] = [

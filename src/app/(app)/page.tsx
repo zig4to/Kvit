@@ -9,9 +9,10 @@ import Reveal from "@/components/kvit/Reveal";
 import { monthKey, monthLabel } from "@/lib/kvit/balance";
 import { formatEur } from "@/lib/kvit/text";
 import { getFuelPrices } from "@/lib/data/fuel";
-import { IconBasket, IconCheck, IconChevronRight, IconHandCoins, IconInfo } from "@/components/ui/icons";
+import { IconBasket, IconCheck, IconChevronRight, IconEye, IconHandCoins, IconInfo } from "@/components/ui/icons";
 
 // Domača stran: vsak član vidi svoje kartice (podatki prijavljenega člana).
+// Nad karticami pas „Za potrditev“ (CarBalance part="requests": prošnje, ki čakajo name).
 // 0. Aktualno — kdo komu dolguje za skupne avte in stroške (moj pogled) → /aktualno (zgodovina);
 //    gumb „Dodaj strošek“ (ExpenseDialog)
 // 1. Lajf — stanje tekočega meseca (za doplačilo / dobropis / kvit) → /lajf
@@ -50,8 +51,9 @@ export default async function HomePage() {
     routes: (routes ?? []).map((r) => ({ id: r.id, label: `${r.from_place} – ${r.to_place}`, km: Number(r.km) })),
   };
   const aktualno = async (myName: string) => (
-    <CarBalance balance={await getCarBalance(supabase, myName, user.id)} collapsible names={names} trip={trip} />
+    <CarBalance balance={await getCarBalance(supabase, myName, user.id)} names={names} trip={trip} />
   );
+  const balanceOf = (myName: string) => getCarBalance(supabase, myName, user.id);
 
   // Mama: nadzorna plošča (ledgers so samo sinovi).
   const isMama = membership?.member.role === "mama";
@@ -100,10 +102,11 @@ export default async function HomePage() {
 
   // Aktualno: neporavnani skupni stroški (avti, Dodaj strošek, potni stroški)
   // in poravnave / potni stroški, ki čakajo na potrditev.
-  const carBalance = await aktualno(firstName(mine.member.display_name));
+  const balance0 = await balanceOf(firstName(mine.member.display_name));
   // Lajf
   const row = mine.rows.find((r) => r.key === current) ?? mine.rows[mine.rows.length - 1];
   const balance = row?.balance ?? 0;
+  const carryIn = row?.carryIn ?? 0;
   const status =
     balance > 0.004
       ? { label: "Za doplačilo", tone: "text-rose-600 dark:text-rose-400" }
@@ -125,9 +128,11 @@ export default async function HomePage() {
 
   return (
     <div className="space-y-3">
-      <Card href="/aktualno" whole={false} accent icon={<IconInfo className="h-5 w-5" />} title="Aktualno" subtitle="Skupni stroški">
+      <CarBalance balance={balance0} part="requests" />
+
+      <Card href="/aktualno" whole={false} accent icon={<IconInfo className="h-5 w-5" />} title="Aktualno" subtitle="Skupni stroški · zgodovina">
         <div className="mt-3">
-          {carBalance}
+          <CarBalance balance={balance0} part="main" names={names} trip={trip} />
         </div>
       </Card>
 
@@ -146,9 +151,13 @@ export default async function HomePage() {
         {row && (
           <p className="mt-2 text-xs tabular-nums text-gray-500 dark:text-gray-400">
             Stroški ÷ 3 {formatEur(row.fixed)}
-            {row.carryIn !== 0 && ` · prenos ${row.carryIn > 0 ? "+" : "−"}${formatEur(Math.abs(row.carryIn))}`}
-            {row.deducted > 0 && ` · odšteto ${formatEur(row.deducted)}`}
-            {row.added > 0 && ` · posojila ${formatEur(row.added)}`}
+            {row.deducted > 0 && ` − nakupi ${formatEur(row.deducted)}`}
+            {Math.abs(carryIn) > 0.004 && (
+              <>
+                <br />
+                od tega {carryIn > 0 ? "prenos neplačanega" : "dobropis"} {formatEur(Math.abs(carryIn))}
+              </>
+            )}
           </p>
         )}
       </Card>
@@ -172,11 +181,16 @@ export default async function HomePage() {
                   {formatEur(remaining > 0 ? remaining : total)}
                 </p>
               </div>
-              <p className={clsx("text-right text-xs tabular-nums text-gray-500 dark:text-gray-400", HIDDEN)}>
-                od {formatEur(total)}
-                <br />
-                odplačano {formatEur(paid)}
-              </p>
+              <div className="text-right text-xs tabular-nums text-gray-500 dark:text-gray-400">
+                <p className={HIDDEN}>
+                  od {formatEur(total)}
+                  <br />
+                  odplačano {formatEur(paid)}
+                </p>
+                <p className="mt-1 hidden items-center justify-end gap-1 group-data-[shown=false]/reveal:flex">
+                  <IconEye className="h-4 w-4" /> Tapni za prikaz
+                </p>
+              </div>
             </Reveal>
             <div className="mt-3 h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
               <div className="h-full rounded-full bg-emerald-500" style={{ width: `${progress}%` }} />
