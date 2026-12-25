@@ -301,7 +301,9 @@ avto“. Trenutno: Passat zoom 1,35; Megane zoom 1,15, offset −10.
   zavrnjeno / od dolga). Zavihki `?oseba=` (Vsi / ime), `?n=` „Naloži več“ (+40).
   Potrjena poravnava je **zložljiv skupek** (`GroupRow`): glava = plačilo,
   odprto = vnosi istega para iz njenih `record_ids`, vsota in razlika po plačilu.
-- `/zgodovina` — strežniška stran z zavihki `?zavihek=lajf|dolg|avti`:
+- `/zgodovina` — strežniška stran z zavihki `?zavihek=lajf|dolg|avti|aktualno`
+  (**Aktualno** = isti pogled kot `/aktualno`, skupna komponenta
+  `AktualnoHistory`, prop `base` določa pot povezav):
   **Lajf** (`?oseba=`, vsi meseci osebe z vsemi vnosi in stanjem ob koncu
   meseca), **Dolg** (vsa odplačila: sin samo svoja, mama obeh), **Avti**
   (vsi servisi/popravila vseh avtov po mesecih; meseci zložljivi z

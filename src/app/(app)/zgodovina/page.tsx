@@ -6,6 +6,7 @@ import { firstName, getCars, getDebts, getLedgers } from "@/lib/data/kvit";
 import type { KvitDebtLog } from "@/lib/types/database.types";
 import { monthKey, monthLabel } from "@/lib/kvit/balance";
 import { formatEur } from "@/lib/kvit/text";
+import AktualnoHistory from "@/components/kvit/AktualnoHistory";
 import type { SVGProps } from "react";
 import {
   IconArrowLeft,
@@ -14,19 +15,22 @@ import {
   IconCheck,
   IconChevronDown,
   IconHandCoins,
+  IconHandshake,
 } from "@/components/ui/icons";
 
-// Zgodovina po razdelkih (?zavihek=lajf|dolg|avti, privzeto lajf):
+// Zgodovina po razdelkih (?zavihek=lajf|dolg|avti|aktualno, privzeto lajf):
 // - Lajf: vsi vnosi osebe, po mesecih, s stanjem ob koncu meseca (?oseba=).
 // - Dolg: vsa odplačila (sin samo svoja, mama obeh sinov) in vse spremembe
 //   dolga (kvit_debt_log, 0022: vpis, urejanje, brisanje, potrditev, zavrnitev).
 // - Avti: vsi servisi in popravila vseh avtov, po mesecih.
+// - Aktualno: isto kot /aktualno (AktualnoHistory; ?oseba= je tu ime, ?n=, ?pogled=).
 
-type Tab = "lajf" | "dolg" | "avti";
+type Tab = "lajf" | "dolg" | "avti" | "aktualno";
 const TABS: { id: Tab; label: string; Icon: (p: SVGProps<SVGSVGElement>) => React.ReactNode }[] = [
   { id: "lajf", label: "Lajf", Icon: IconBasket },
   { id: "dolg", label: "Dolg", Icon: IconHandCoins },
   { id: "avti", label: "Avti", Icon: IconCar },
+  { id: "aktualno", label: "Aktualno", Icon: IconHandshake },
 ];
 
 // Oznake kot v EntryDialog (KINDS je v "use client" modulu, strežnik ga ne more brati).
@@ -45,7 +49,7 @@ const fmtDay = (d: string) => {
 export default async function HistoryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ zavihek?: string; oseba?: string; mesecev?: string }>;
+  searchParams: Promise<{ zavihek?: string; oseba?: string; mesecev?: string; n?: string; pogled?: string }>;
 }) {
   const supabase = await createClient();
   const [user, params] = await Promise.all([getAuthUser(supabase), searchParams]);
@@ -92,6 +96,7 @@ export default async function HistoryPage({
       {tab === "avti" && (
         <CarHistory limit={Math.max(MONTHS_STEP, Number(params.mesecev) || MONTHS_STEP)} />
       )}
+      {tab === "aktualno" && <AktualnoHistory userId={user.id} params={params} base="/zgodovina?zavihek=aktualno" />}
     </div>
   );
 }
