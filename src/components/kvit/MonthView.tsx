@@ -128,19 +128,17 @@ export default function MonthView({
       <details className="group overflow-hidden rounded-xl border border-gray-200 bg-white text-sm text-gray-800 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-200">
         <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-gray-800/60 [&::-webkit-details-marker]:hidden">
           <IconChart className="h-5 w-5 shrink-0 text-violet-600 dark:text-violet-300" />
-          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-gray-900 dark:text-gray-100">
-            Stroški gospodinjstva
-            <span className="font-normal text-gray-500 dark:text-gray-400"> · {monthLabel(row.key, false).toLowerCase()}</span>
-          </span>
-          <span className="flex shrink-0 items-center gap-2">
-            <span className="text-right">
-              <span className="block text-base font-bold tabular-nums text-violet-600 dark:text-violet-300">
-                {formatEur(costs.reduce((a, c) => a + (c.inTotal ? (c.amount ?? 0) : 0), 0) / 3)}
-              </span>
-              <span className="block text-[11px] text-gray-500 dark:text-gray-400">na osebo</span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold text-gray-900 dark:text-gray-100">
+              Stroški gospodinjstva
+              <span className="font-normal text-gray-500 dark:text-gray-400"> · {monthLabel(row.key, false).toLowerCase()}</span>
             </span>
-            <IconChevronRight className="size-4 text-gray-400 transition-transform group-open:rotate-90" />
+            <span className="block text-base font-bold tabular-nums text-violet-600 dark:text-violet-300">
+              {formatEur(costs.reduce((a, c) => a + (c.inTotal ? (c.amount ?? 0) : 0), 0) / 3)}
+              <span className="ml-1 text-xs font-normal text-gray-500 dark:text-gray-400">na osebo</span>
+            </span>
           </span>
+          <IconChevronRight className="size-4 shrink-0 text-gray-400 transition-transform group-open:rotate-90" />
         </summary>
         <div className="border-t border-gray-100 px-4 pb-4 pt-3 dark:border-gray-800">
           <ul className="space-y-1">
