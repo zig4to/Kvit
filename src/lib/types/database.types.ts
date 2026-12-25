@@ -173,6 +173,17 @@ export type KvitSharedExpense = {
   created_at: string;
 };
 
+// Naročnina naprave na obvestila (0028, Web Push).
+export type KvitPushSubscription = {
+  id: string;
+  household_id: string;
+  user_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  created_at: string;
+};
+
 export type FuelType = "bencin" | "dizel";
 
 // Dnevnik sprememb Aktualno (0023): skupni stroški, vnosi skupnih avtov,
@@ -325,6 +336,7 @@ export type Database = {
       kvit_aktualno_log: Table<KvitAktualnoLog, "household_id" | "source" | "row_id" | "action" | "people">;
       kvit_debt_log: Table<KvitDebtLog, "household_id" | "debt_user_id" | "debt_id" | "action">;
       kvit_routes: Table<KvitRoute, "household_id" | "from_place" | "to_place" | "km">;
+      kvit_push_subscriptions: Table<KvitPushSubscription, "endpoint" | "p256dh" | "auth">;
       kvit_other_costs: Table<KvitOtherCost, "label" | "amount" | "month">;
       kvit_cost_receipts: Table<KvitCostReceipt, "category" | "month" | "path">;
       kvit_trips: Table<
@@ -350,6 +362,11 @@ export type Database = {
       kvit_confirm_trip: { Args: { p_id: string }; Returns: undefined };
       // 0019: vsota zapravljenega v Cekarju po mesecih (month = 1. dan)
       kvit_cekar_food: { Args: { p_from: string }; Returns: { month: string; amount: number }[] };
+      kvit_push_targets: {
+        Args: { p_names: string[] };
+        Returns: { id: string; endpoint: string; p256dh: string; auth: string }[];
+      };
+      kvit_push_forget: { Args: { p_ids: string[] }; Returns: undefined };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
