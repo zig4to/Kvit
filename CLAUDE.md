@@ -165,7 +165,7 @@ Obrazci Avti/Dolg uporabljajo `FormParts.tsx` (`useSubmit`, `FormButtons`).
 Ikone so Lucide-slog v `src/components/ui/icons.tsx` (brez emojijev).
 
 **Ogrodje** (`src/app/(app)/layout.tsx`, `h-dvh`): zgoraj logo Kvit → `/`,
-desno Zgodovina (ura) in Nastavitve (zobnik); spodaj `BottomNav` z zavihki
+desno Zgodovina (ura) in Nastavitve (zobnik); spodaj `BottomNav` (fixed, vsebina ima spodnji odmik) z zavihki
 **Domov**, **Lajf**, **Dolg**, **Avti** (aktivni obarvan, `usePathname`;
 rdeča pika na Domov, ko `countMyPending` v `kvit.ts` > 0 — prošnje, ki
 čakajo name). `Toaster` (`src/components/ui/Toaster.tsx`, `toast(text, undo?)`)

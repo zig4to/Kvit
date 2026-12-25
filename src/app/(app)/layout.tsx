@@ -64,7 +64,13 @@ export default async function AppLayout({
         </div>
       </header>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <main className="mx-auto w-full max-w-xl px-4 py-5">
+        <main
+          className={
+            membership
+              ? "mx-auto w-full max-w-xl px-4 pt-5 pb-[calc(5rem+env(safe-area-inset-bottom))]"
+              : "mx-auto w-full max-w-xl px-4 py-5"
+          }
+        >
           {membership ? children : <Onboarding email={user?.email ?? null} />}
         </main>
       </div>

@@ -13,12 +13,14 @@ const TABS = [
 ];
 
 // Spodnja vrstica z glavnimi zavihki (na dosegu palca), aktivni je obarvan.
+// Pritrjena na dno zaslona (fixed), da je na telefonu vedno vidna, tudi ko
+// brskalnik skrije/pokaže naslovno vrstico; layout vsebini doda spodnji odmik.
 // `alert` = pika na Domov, ko te nekaj čaka na potrditev (šteje layout).
 export default function BottomNav({ alert }: { alert: boolean }) {
   const path = usePathname();
   const active = (href: string) => (href === "/" ? path === "/" || path === "/aktualno" : path.startsWith(href));
   return (
-    <nav className="shrink-0 border-t border-gray-200 bg-white pb-[env(safe-area-inset-bottom)] dark:border-gray-800 dark:bg-gray-900">
+    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-gray-200 bg-white pb-[env(safe-area-inset-bottom)] dark:border-gray-800 dark:bg-gray-900">
       <div className="mx-auto grid max-w-xl grid-cols-4">
         {TABS.map(({ href, label, Icon }) => {
           const on = active(href);
