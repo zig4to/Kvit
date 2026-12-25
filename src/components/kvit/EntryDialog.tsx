@@ -69,6 +69,7 @@ export default function EntryDialog({
   householdId,
   userId,
   receiptUrl,
+  defaultKind = "nakup",
 }: {
   open: boolean;
   onClose: () => void;
@@ -78,6 +79,7 @@ export default function EntryDialog({
   householdId: string;
   userId: string;
   receiptUrl: string | null; // začasna povezava do obstoječe slike računa
+  defaultKind?: EntryKind; // nov vnos: privzeta vrsta (hitri gumbi na /lajf)
 }) {
   return (
     <Modal open={open} onClose={onClose} title={entry ? "Uredi vnos" : "Nov vnos"}>
@@ -92,6 +94,7 @@ export default function EntryDialog({
           householdId={householdId}
           userId={userId}
           receiptUrl={receiptUrl}
+          defaultKind={defaultKind}
         />
       )}
     </Modal>
@@ -106,6 +109,7 @@ function EntryForm({
   householdId,
   userId,
   receiptUrl,
+  defaultKind,
 }: {
   onClose: () => void;
   monthKey: string;
@@ -114,10 +118,11 @@ function EntryForm({
   householdId: string;
   userId: string;
   receiptUrl: string | null;
+  defaultKind: EntryKind;
 }) {
   const [amount, setAmount] = useState(entry ? amountInput(entry.amount) : "");
   const [label, setLabel] = useState(entry?.label ?? "");
-  const [kind, setKind] = useState<EntryKind>(entry?.kind ?? "nakup");
+  const [kind, setKind] = useState<EntryKind>(entry?.kind ?? defaultKind);
   const [proof, setProof] = useState<EntryProof | null>(entry?.proof ?? null);
   const [day, setDay] = useState(entry ? (entry.day ?? "") : key === monthKey() ? todayIso() : "");
   const [confirmDelete, setConfirmDelete] = useState(false);

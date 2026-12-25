@@ -20,7 +20,7 @@ import {
 } from "@/actions/kvit";
 import { addMonths, monthGenitive, monthLabel, type LedgerRow } from "@/lib/kvit/balance";
 import { formatEur } from "@/lib/kvit/text";
-import type { KvitEntry } from "@/lib/types/database.types";
+import type { EntryKind, KvitEntry } from "@/lib/types/database.types";
 import clsx from "@/lib/utils/clsx";
 
 export type PersonTab = { userId: string; name: string; isMe: boolean };
@@ -73,7 +73,7 @@ export default function MonthView({
   costHistory: { key: string; total: number; parts: Record<string, number>; empty: boolean }[]; // graf informativnih stroškov po mesecih
 }) {
   const router = useRouter();
-  const [dialog, setDialog] = useState<{ entry: KvitEntry | null } | null>(null);
+  const [dialog, setDialog] = useState<{ entry: KvitEntry | null; kind?: EntryKind } | null>(null);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [confirmSettle, setConfirmSettle] = useState(false);
   const [viewReceipt, setViewReceipt] = useState<string | null>(null);
@@ -123,7 +123,7 @@ export default function MonthView({
   const prevGen = monthGenitive(addMonths(row.key, -1));
 
   return (
-    <div className="space-y-4 pb-6">
+    <div className="space-y-4 pb-20">
       {/* Preklop med sinovoma: svoj mesec urejaš, bratovega samo gledaš (mama oba samo gleda). */}
       {people.length > 1 && (
         <div
@@ -176,6 +176,256 @@ export default function MonthView({
           <span className="w-9" />
         )}
       </div>
+
+      {confirmAddPrev && (
+        <div className="space-y-2 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
+          <p>
+            To je tvoj prvi mesec. Dodam {monthLabel(addMonths(row.key, -1))} za vnos starejših
+            stroškov? Njegovo stanje se bo preneslo v {monthLabel(row.key, false).toLowerCase()}.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setConfirmAddPrev(false)}>
+              Prekliči
+            </Button>
+            <Button
+              disabled={pending}
+              onClick={() => {
+                setConfirmAddPrev(false);
+                run(() => addMonthAction(addMonths(row.key, -1)));
+              }}
+            >
+              Dodaj mesec
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <section className="rounded-xl border border-gray-200 bg-white p-5 text-center dark:border-gray-800 dark:bg-gray-900">
+        <p className="text-sm text-gray-500 dark:text-gray-400">{status.label}</p>
+        <p className={clsx("mt-1 text-4xl font-bold tabular-nums", status.tone)}>
+          {formatEur(Math.abs(balance))}
+        </p>
+        {row.settled && (
+          <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+            <IconCheck className="h-3.5 w-3.5" /> Mesec poravnan
+          </p>
+        )}
+
+        <dl className="mt-4 space-y-1.5 border-t border-gray-100 pt-3 text-left text-sm dark:border-gray-800">
+          <div className="flex items-center justify-between gap-2">
+            {/* Mesečni znesek = delež stroškov gospodinjstva (kartica zgoraj), ni ročno nastavljiv. */}
+            <dt className="text-gray-500 dark:text-gray-400">Stroški gospodinjstva (÷ 3)</dt>
+            <dd className="tabular-nums">{formatEur(row.fixed)}</dd>
+          </div>
+          {Math.abs(row.carryIn) > 0.004 && (
+            <div className="flex justify-between gap-2">
+              <dt className="text-gray-500 dark:text-gray-400">
+                {row.carryIn > 0 ? `Prenos neplačanih stroškov iz ${prevGen}` : `Dobropis iz ${prevGen}`}
+              </dt>
+              <dd className="tabular-nums">
+                {row.carryIn > 0 ? "+" : "−"}
+                {formatEur(Math.abs(row.carryIn))}
+              </dd>
+            </div>
+          )}
+          {row.added > 0 && (
+            <div className="flex justify-between gap-2">
+              <dt className="text-gray-500 dark:text-gray-400">Posojila</dt>
+              <dd className="tabular-nums">+{formatEur(row.added)}</dd>
+            </div>
+          )}
+          {row.deducted > 0 && (
+            <div className="flex justify-between gap-2">
+              <dt className="text-gray-500 dark:text-gray-400">Nakupi in plačila</dt>
+              <dd className="tabular-nums">−{formatEur(row.deducted)}</dd>
+            </div>
+          )}
+        </dl>
+        <div className="mt-4 space-y-2 text-left">
+        {!row.settled && settleRequest && (
+          <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+            <p>
+              {settleRequest.amount > 0
+                ? <>Plačilo mami <span className="font-bold tabular-nums">{formatEur(settleRequest.amount)}</span> čaka na mamino potrditev.</>
+                : "Poravnava meseca čaka na mamino potrditev."}
+            </p>
+            {editable && (
+              <div className="flex justify-end">
+                <Button variant="secondary" disabled={pending} onClick={() => run(() => unsettleMonthAction(row.key))}>
+                  Prekliči
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+  
+        {editable &&
+          !settleRequest &&
+          (row.settled ? (
+            <div className="text-center">
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => run(() => unsettleMonthAction(row.key))}
+                className="text-xs text-gray-500 hover:underline dark:text-gray-400"
+              >
+                Prekliči poravnavo
+              </button>
+            </div>
+          ) : confirmSettle ? (
+            <div className="space-y-2 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
+              <p>
+                {hasMama
+                  ? balance > 0.004
+                    ? `Si plačal mami ${formatEur(balance)}? Mama mora plačilo še potrditi.`
+                    : "Označim mesec kot poravnan? Mama mora še potrditi."
+                  : balance > 0.004
+                    ? `Zapišem plačilo ${formatEur(balance)} mami in označim mesec kot poravnan?`
+                    : "Označim mesec kot poravnan?"}
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button variant="secondary" onClick={() => setConfirmSettle(false)}>
+                  Prekliči
+                </Button>
+                <Button
+                  disabled={pending}
+                  onClick={() => {
+                    setConfirmSettle(false);
+                    run(() => settleMonthAction(row.key, balance));
+                  }}
+                >
+                  {hasMama && balance > 0.004 ? "Da, plačal sem" : "Poravnaj"}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <Button
+              variant={hasMama && balance > 0.004 ? "primary" : "secondary"}
+              className="min-h-11 w-full"
+              onClick={() => setConfirmSettle(true)}
+            >
+              <IconCheck /> {hasMama && balance > 0.004 ? `Plačal sem mami ${formatEur(balance)}` : "Poravnaj mesec"}
+            </Button>
+          ))}
+        </div>
+      </section>
+
+      {editable && (
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="secondary" className="min-h-11" onClick={() => setDialog({ entry: null, kind: "nakup" })}>
+            <IconPlus /> Nakup
+          </Button>
+          <Button variant="secondary" className="min-h-11" onClick={() => setDialog({ entry: null, kind: "placilo" })}>
+            <IconPlus /> Plačilo mami
+          </Button>
+        </div>
+      )}
+
+      {(note || editable) && (
+        <button
+          type="button"
+          disabled={!editable}
+          onClick={() =>
+            setPrompt({
+              title: "Opomba meseca",
+              label: "Opomba",
+              initialValue: note ?? "",
+              allowEmpty: true,
+              onSubmit: (v) => setMonthNoteAction(row.key, v),
+            })
+          }
+          className={clsx(
+            "w-full rounded-lg px-3 py-2 text-left text-sm",
+            note
+              ? "bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+              : "text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
+          )}
+        >
+          {note || "+ Opomba (npr. cel mesec odsoten)"}
+        </button>
+      )}
+
+      <section className="rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
+        {entries.length === 0 ? (
+          <p className="p-5 text-center text-sm text-gray-500 dark:text-gray-400">
+            {editable ? "Še ni vnosov. Dodaj nakup ali plačilo mami z gumboma zgoraj." : "Še ni vnosov."}
+          </p>
+        ) : (
+          <ul className="divide-y divide-gray-100 dark:divide-gray-800">
+            {entries.map((e) => {
+              const plus = e.kind === "posojilo";
+              const content = (
+                <>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">
+                      {e.label || KINDS.find((k) => k.id === e.kind)?.label}
+                    </p>
+                    <p className="flex flex-wrap items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+                      {e.kind !== "nakup" && (
+                        <span
+                          className={clsx(
+                            "rounded px-1.5 py-px font-medium",
+                            plus
+                              ? "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300"
+                              : "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300"
+                          )}
+                        >
+                          {KINDS.find((k) => k.id === e.kind)?.label}
+                        </span>
+                      )}
+                      {e.proof && (
+                        <span className="rounded bg-gray-100 px-1.5 py-px dark:bg-gray-800">
+                          {e.proof === "racun" ? "Račun" : "Potrdilo"}
+                        </span>
+                      )}
+                      {e.day && <span>{Number(e.day.slice(8, 10))}. {monthLabel(row.key, false).toLowerCase().slice(0, 3)}</span>}
+                    </p>
+                  </div>
+                  <span
+                    className={clsx(
+                      "whitespace-nowrap text-sm font-semibold tabular-nums",
+                      plus ? "text-rose-600 dark:text-rose-400" : "text-gray-900 dark:text-gray-100"
+                    )}
+                  >
+                    {plus ? "+" : "−"}
+                    {formatEur(e.amount)}
+                  </span>
+                </>
+              );
+              const receipt = receiptUrls[e.id];
+              return (
+                <li key={e.id} className="flex items-center">
+                  {editable ? (
+                    <button
+                      type="button"
+                      onClick={() => setDialog({ entry: e })}
+                      className="flex min-w-0 flex-1 items-center gap-3 px-4 py-2.5 text-left hover:bg-gray-50 dark:hover:bg-gray-800/60"
+                    >
+                      {content}
+                    </button>
+                  ) : (
+                    <div className="flex min-w-0 flex-1 items-center gap-3 px-4 py-2.5">{content}</div>
+                  )}
+                  {receipt && (
+                    <button
+                      type="button"
+                      aria-label="Pokaži račun"
+                      title="Pokaži račun"
+                      onClick={() => setViewReceipt(receipt)}
+                      className="mr-3 flex-shrink-0 overflow-hidden rounded border border-gray-200 hover:ring-2 hover:ring-rose-300 dark:border-gray-700"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element -- začasna povezava iz zasebnega bucketa */}
+                      <img src={receipt} alt="" className="h-10 w-8 object-cover" />
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
       {/* Stroški gospodinjstva meseca — privzeto zloženo, v glavi delež na osebo (= mesečni znesek v obračunu). */}
       <details className="group relative overflow-hidden rounded-2xl border border-gray-200 bg-white text-sm text-gray-800 shadow-sm dark:border-gray-800 dark:bg-gray-900 dark:text-gray-200">
@@ -288,251 +538,25 @@ export default function MonthView({
         defaultMonth={row.key}
       />
 
-      {confirmAddPrev && (
-        <div className="space-y-2 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
-          <p>
-            To je tvoj prvi mesec. Dodam {monthLabel(addMonths(row.key, -1))} za vnos starejših
-            stroškov? Njegovo stanje se bo preneslo v {monthLabel(row.key, false).toLowerCase()}.
-          </p>
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setConfirmAddPrev(false)}>
-              Prekliči
-            </Button>
-            <Button
-              disabled={pending}
-              onClick={() => {
-                setConfirmAddPrev(false);
-                run(() => addMonthAction(addMonths(row.key, -1)));
-              }}
-            >
-              Dodaj mesec
-            </Button>
-          </div>
-        </div>
-      )}
-
-      <section className="rounded-xl border border-gray-200 bg-white p-5 text-center dark:border-gray-800 dark:bg-gray-900">
-        <p className="text-sm text-gray-500 dark:text-gray-400">{status.label}</p>
-        <p className={clsx("mt-1 text-4xl font-bold tabular-nums", status.tone)}>
-          {formatEur(Math.abs(balance))}
-        </p>
-        {row.settled && (
-          <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-            <IconCheck className="h-3.5 w-3.5" /> Mesec poravnan
-          </p>
-        )}
-
-        <dl className="mt-4 space-y-1.5 border-t border-gray-100 pt-3 text-left text-sm dark:border-gray-800">
-          <div className="flex items-center justify-between gap-2">
-            {/* Mesečni znesek = delež stroškov gospodinjstva (kartica zgoraj), ni ročno nastavljiv. */}
-            <dt className="text-gray-500 dark:text-gray-400">Stroški gospodinjstva (÷ 3)</dt>
-            <dd className="tabular-nums">{formatEur(row.fixed)}</dd>
-          </div>
-          {Math.abs(row.carryIn) > 0.004 && (
-            <div className="flex justify-between gap-2">
-              <dt className="text-gray-500 dark:text-gray-400">
-                {row.carryIn > 0 ? `Prenos neplačanih stroškov iz ${prevGen}` : `Dobropis iz ${prevGen}`}
-              </dt>
-              <dd className="tabular-nums">
-                {row.carryIn > 0 ? "+" : "−"}
-                {formatEur(Math.abs(row.carryIn))}
-              </dd>
-            </div>
-          )}
-          {row.added > 0 && (
-            <div className="flex justify-between gap-2">
-              <dt className="text-gray-500 dark:text-gray-400">Posojila</dt>
-              <dd className="tabular-nums">+{formatEur(row.added)}</dd>
-            </div>
-          )}
-          {row.deducted > 0 && (
-            <div className="flex justify-between gap-2">
-              <dt className="text-gray-500 dark:text-gray-400">Nakupi in plačila</dt>
-              <dd className="tabular-nums">−{formatEur(row.deducted)}</dd>
-            </div>
-          )}
-        </dl>
-      </section>
-
-      {(note || editable) && (
+      {editable && (
         <button
           type="button"
-          disabled={!editable}
-          onClick={() =>
-            setPrompt({
-              title: "Opomba meseca",
-              label: "Opomba",
-              initialValue: note ?? "",
-              allowEmpty: true,
-              onSubmit: (v) => setMonthNoteAction(row.key, v),
-            })
-          }
-          className={clsx(
-            "w-full rounded-lg px-3 py-2 text-left text-sm",
-            note
-              ? "bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
-              : "text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
-          )}
+          aria-label="Dodaj vnos"
+          title="Dodaj vnos"
+          onClick={() => setDialog({ entry: null, kind: "nakup" })}
+          className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-[max(1.25rem,calc(50vw-17rem))] z-30 flex h-14 w-14 items-center justify-center rounded-full bg-rose-600 text-white shadow-lg shadow-rose-600/30 hover:bg-rose-700"
         >
-          {note || "+ Opomba (npr. cel mesec odsoten)"}
+          <IconPlus className="h-7 w-7" />
         </button>
       )}
 
-      <section className="rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
-        {entries.length === 0 ? (
-          <p className="p-5 text-center text-sm text-gray-500 dark:text-gray-400">
-            {editable ? "Še ni vnosov. Dodaj nakup ali plačilo z gumbom Dodaj." : "Še ni vnosov."}
-          </p>
-        ) : (
-          <ul className="divide-y divide-gray-100 dark:divide-gray-800">
-            {entries.map((e) => {
-              const plus = e.kind === "posojilo";
-              const content = (
-                <>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">
-                      {e.label || KINDS.find((k) => k.id === e.kind)?.label}
-                    </p>
-                    <p className="flex flex-wrap items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-                      {e.kind !== "nakup" && (
-                        <span
-                          className={clsx(
-                            "rounded px-1.5 py-px font-medium",
-                            plus
-                              ? "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300"
-                              : "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300"
-                          )}
-                        >
-                          {KINDS.find((k) => k.id === e.kind)?.label}
-                        </span>
-                      )}
-                      {e.proof && (
-                        <span className="rounded bg-gray-100 px-1.5 py-px dark:bg-gray-800">
-                          {e.proof === "racun" ? "Račun" : "Potrdilo"}
-                        </span>
-                      )}
-                      {e.day && <span>{Number(e.day.slice(8, 10))}. {monthLabel(row.key, false).toLowerCase().slice(0, 3)}</span>}
-                    </p>
-                  </div>
-                  <span
-                    className={clsx(
-                      "whitespace-nowrap text-sm font-semibold tabular-nums",
-                      plus ? "text-rose-600 dark:text-rose-400" : "text-gray-900 dark:text-gray-100"
-                    )}
-                  >
-                    {plus ? "+" : "−"}
-                    {formatEur(e.amount)}
-                  </span>
-                </>
-              );
-              const receipt = receiptUrls[e.id];
-              return (
-                <li key={e.id} className="flex items-center">
-                  {editable ? (
-                    <button
-                      type="button"
-                      onClick={() => setDialog({ entry: e })}
-                      className="flex min-w-0 flex-1 items-center gap-3 px-4 py-2.5 text-left hover:bg-gray-50 dark:hover:bg-gray-800/60"
-                    >
-                      {content}
-                    </button>
-                  ) : (
-                    <div className="flex min-w-0 flex-1 items-center gap-3 px-4 py-2.5">{content}</div>
-                  )}
-                  {receipt && (
-                    <button
-                      type="button"
-                      aria-label="Pokaži račun"
-                      title="Pokaži račun"
-                      onClick={() => setViewReceipt(receipt)}
-                      className="mr-3 flex-shrink-0 overflow-hidden rounded border border-gray-200 hover:ring-2 hover:ring-rose-300 dark:border-gray-700"
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element -- začasna povezava iz zasebnega bucketa */}
-                      <img src={receipt} alt="" className="h-10 w-8 object-cover" />
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-
-      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
-
-      {editable && (
-        <Button className="w-full" onClick={() => setDialog({ entry: null })}>
-          <IconPlus /> Dodaj
-        </Button>
-      )}
-
-      {!row.settled && settleRequest && (
-        <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-          <p>
-            {settleRequest.amount > 0
-              ? <>Plačilo mami <span className="font-bold tabular-nums">{formatEur(settleRequest.amount)}</span> čaka na mamino potrditev.</>
-              : "Poravnava meseca čaka na mamino potrditev."}
-          </p>
-          {editable && (
-            <div className="flex justify-end">
-              <Button variant="secondary" disabled={pending} onClick={() => run(() => unsettleMonthAction(row.key))}>
-                Prekliči
-              </Button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {editable &&
-        !settleRequest &&
-        (row.settled ? (
-          <div className="text-center">
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() => run(() => unsettleMonthAction(row.key))}
-              className="text-xs text-gray-500 hover:underline dark:text-gray-400"
-            >
-              Prekliči poravnavo
-            </button>
-          </div>
-        ) : confirmSettle ? (
-          <div className="space-y-2 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
-            <p>
-              {hasMama
-                ? balance > 0.004
-                  ? `Si plačal mami ${formatEur(balance)}? Mama mora plačilo še potrditi.`
-                  : "Označim mesec kot poravnan? Mama mora še potrditi."
-                : balance > 0.004
-                  ? `Zapišem plačilo ${formatEur(balance)} mami in označim mesec kot poravnan?`
-                  : "Označim mesec kot poravnan?"}
-            </p>
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => setConfirmSettle(false)}>
-                Prekliči
-              </Button>
-              <Button
-                disabled={pending}
-                onClick={() => {
-                  setConfirmSettle(false);
-                  run(() => settleMonthAction(row.key, balance));
-                }}
-              >
-                {hasMama && balance > 0.004 ? "Da, plačal sem" : "Poravnaj"}
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <Button variant="secondary" className="w-full" onClick={() => setConfirmSettle(true)}>
-            <IconCheck /> Poravnaj mesec
-          </Button>
-        ))}
 
       <EntryDialog
         open={dialog !== null}
         onClose={() => setDialog(null)}
         monthKey={row.key}
         entry={dialog?.entry ?? null}
+        defaultKind={dialog?.kind}
         suggestions={suggestions}
         householdId={householdId}
         userId={personId}
