@@ -43,3 +43,6 @@ next-env.d.ts
 
 # supabase cli
 /supabase/.temp/
+
+# samodejno ustvari next dev (16.5+)
+AGENTS.md
